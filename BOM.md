@@ -12,34 +12,34 @@ Rows with a ^ mean that the item is included in the amazon link as a bundle. You
 
 You can get away with less corner brackets and plates, but I would advise fixing as many as you can to keep the frame rigid.
 
-| Qty | Part | Price | Notes | Amazon Link |
+| Qty | Part | Price | Notes | Link |
 |---|---|---|---|---|
-| 6 | 2020 aluminium extrusion, 600mm | £3.20 | - | https://www.amazon.co.uk/dp/B0F13B9NZN |
-| 3 | 2020 aluminium extrusion, 200mm | £5.99 | - | https://www.amazon.co.uk/dp/B0F13CFWML |
+| 3 | 2020 aluminium extrusion, 200mm | £3.20 | - | https://www.amazon.co.uk/dp/B0F13B9NZN |
+| 6 | 2020 aluminium extrusion, 600mm | £5.99 | - | https://www.amazon.co.uk/dp/B0F13CFWML |
 | 12 | 2020 metal corner bracket | - | You can also use printed ones for this, check printables for many options. | ^|
 | 6 | 2020 corner plate | - | You can also use printed ones for this, check printables for many options. | ^ |
 
 ## Motion
 
-| Qty | Part | Price | Notes | Amazon Link |
+| Qty | Part | Price | Notes | Link |
 |---|---|---|---|---|
-| 1 | T8 lead screw, 400mm | £7 | - | https://www.amazon.co.uk/dp/B0C5M77PCN |
-| 1 | 8mm smooth rod, 400mm | £10 | - | https://www.amazon.co.uk/dp/B0DH2681X5 |
-| 2 | 8mm smooth rod, 600mm | £16 | - | https://www.amazon.co.uk/dp/B0DKJXFHLM |
+| 1 | T8 lead screw, 400mm | £4-7 | - | https://www.amazon.co.uk/dp/B0C5M77PCN https://www.aliexpress.com/item/4001339202095.html |
+| 1 | 8mm brass flange | - | - | ^ |
+| 1 | 8mm smooth rod, 400mm | £5-10 | - | https://www.amazon.co.uk/dp/B0DH2681X5 https://www.aliexpress.com/item/32332747934.html |
+| 2 | 8mm smooth rod, 600mm | £10-16 | - | https://www.amazon.co.uk/dp/B0DKJXFHLM https://www.aliexpress.com/item/32332747934.html |
 | 4 | SC8UU linear bearing block, 8mm | ^ | - | ^ |
 | 4 | SK8 8mm rod holder | ^ | - | ^ |
-| 3 | NEMA 17 stepper motor, 5mm shaft, 42-23 | £7 | - | https://www.amazon.co.uk/dp/B0C36GNQ15 |
-| 1 | 8mm brass flange | £2 | - | https://www.amazon.co.uk/dp/B0DPC43S72 |
+| 3 | NEMA 17 stepper motor, 5mm shaft, 42-23 | £5-7 | - | https://www.amazon.co.uk/dp/B0C36GNQ15 |
 | 2 | Flexible shaft coupler, 5mm to 8mm | £0.90 | - | https://www.amazon.co.uk/YIXISI-Flexible-Couplings-Aluminum-Connector/dp/B08JV9ZX2X |
-| ~2m | GT2 belt, 6mm wide | £20 | - | https://www.amazon.co.uk/Timing-Pulley-Tensioner-Torsion-Printer/dp/B0C54ZXM88 |
+| ~2m | GT2 belt, 6mm wide | £5-20 | - | https://www.amazon.co.uk/Timing-Pulley-Tensioner-Torsion-Printer/dp/B0C54ZXM88 https://www.aliexpress.com/item/1005012713132210.html |
 | 1 | GT2 pulley, 20 tooth, 5mm bore, 6mm belt | ^ | - | ^ |
 | 1 | GT2 idler, 5mm bore, 6mm belt | ^ | - | ^ |
-| 1 | SG90 micro servo | £1.20 | - | https://www.amazon.co.uk/dp/B0H8SDQPG5 |
-| 3 | Micro limit switch, roller lever arm | £0.50 | - | https://www.amazon.co.uk/dp/B07SPW6M61 |
+| 1 | SG90 micro servo | £0.80 - 1.20 | - | https://www.amazon.co.uk/dp/B0H8SDQPG5 https://www.aliexpress.com/item/1005006572297006.html |
+| 3 | Micro limit switch, roller lever arm | £0.20-0.50 | - | https://www.amazon.co.uk/dp/B07SPW6M61 https://www.aliexpress.com/item/1005009236886382.html |
 
 ## Feed rollers
 
-| Qty | Part | Price | Notes | Amazon Link |
+| Qty | Part | Price | Notes | Link |
 |---|---|---|---|---|
 | 3 | 8mm smooth rod, about 200mm | £1.50 | - | https://www.amazon.co.uk/METERXITY-5-Pack-Aluminum-Industrial-Construction/dp/B0FFSVJSQR |
 | 1 | M3 x 4mm shoulder bolt, 16mm shoulder | £0.32 | - | https://www.amazon.co.uk/dp/B0FDQB24SP |
@@ -57,22 +57,22 @@ You do need to ensure you get two different strengths of rubber, the hardest one
 
 ## Electronics
 
-| Qty | Part | Price | Notes | Amazon Link |
+| Qty | Part | Price | Notes | Link |
 |---|---|---|---|---|
-| 1 | BTT Manta M4P | £59.99 | The marlin configuration is setup for a manta m4p, but if you want to do some configuration youself, you can probably use similar boards as long as they have the needed inputs. | https://www.amazon.co.uk/BIGTREETECH-M4P-Manta-V2-1/dp/B0B81RB4FQ |
+| 1 | BTT Manta M4P | £39 | The marlin configuration is setup for a manta m4p, but if you want to do some configuration youself, you can probably use similar boards as long as they have the needed inputs. | https://www.aliexpress.com/item/1005004480671727.html |
 | 1 | BTT CB1 | £36.99 | - | https://www.amazon.co.uk/BIGTREETECH-M4P-Manta-V2-1/dp/B0BL9V1ZTQ |
-| 3 | TMC2209 motor driver | £11 | Make sure you you get ones that have the UART headers soldered on. | https://www.amazon.co.uk/KINGPRINT-TMC2209-Stepper-Driver-Printer/dp/B07WC71M4R |
-| 2 | microSD card | £5.66 | One for CB1 firmware, one for flashing M4P firmware. M4P requires an adapter for standard SD card size. | https://www.amazon.co.uk/KEXIN-MicroSDHS-External-Smartphone-Security/dp/B07XJTK459 |
+| 3 | TMC2209 motor driver | £4 | Make sure you you get ones that have the UART headers soldered on. | https://www.aliexpress.com/item/33047241001.html |
+| 2 | microSD card | £4 | One for CB1 firmware, one for flashing M4P firmware. M4P requires an adapter for standard SD card size. | https://www.aliexpress.com/item/1005009903743506.html |
 | 1 | Enclosed 24V PSU, 215 x 114 x 50mm | £30 | - | https://www.amazon.co.uk/MUYIRTED-Universal-Regulated-Switching-Transformer/dp/B09YHC5XZL |
 | 1 | IEC C14 fused panel inlet | £2 | - | https://www.amazon.co.uk/HAAMNING7-Module-Rocker-Switch-Socket/dp/B0G5XZ2CDX |
-| 1 | IMX179 USB camera module (8MP, 3.8mm lens) | £38 | - | https://www.amazon.co.uk/Arducam-Autofocus-Microphone-Industrial-Compatible/dp/B09PRGT7JT |
+| 1 | IMX179 USB camera module (8MP, 3.8mm lens) | £20-38 | - | https://www.amazon.co.uk/Arducam-Autofocus-Microphone-Industrial-Compatible/dp/B09PRGT7JT (clones are available on aliexpress for about £20 as well) |
 | 1 | WS2812 RGB LED ring, 12 LEDs, 50mm OD / 35mm ID  | £1.68 | - | https://www.amazon.co.uk/Lord-Tools-Advertising-Decorations-Microcontroller/dp/B0CMW5LWM2 |
 | ~10m | Cables | £2 / m | I use 20 AWG solid core cable, but similar should be fine, nothing is high voltage. | https://www.amazon.co.uk/TUOFENG-Colors-26-3ft-Tinned-Copper/dp/B0CM5VY69G |
 | ~ | Cable Connectors | - | An assortment of dupont and crimp connectors are advised to wire things up if you don't want to solder everything. | - |
 
 ## Fasteners
 
-| Qty | Part | Price | Notes | Amazon Link |
+| Qty | Part | Price | Notes | Link |
 |---|---|---|---|---|
 | ~45 | M5 Bolt / Nut | £0.02 | - | https://www.amazon.co.uk/Stainless-Machine-Assorted-Washers-Assortment/dp/B0DPWZQ541 |
 | ~30 | M4 Bolt / Nut | £0.02 | - | https://www.amazon.co.uk/Stainless-Machine-Assorted-Washers-Assortment/dp/B0DPX16KJ9 |
@@ -139,16 +139,16 @@ Printed with a 0.4mm nozzle, with a 0.28mm layer height, with a standing orienta
 
 ## Overall cost
 
-If all parts are purchased through the links (which are no where the near the cheapest you can get).
+If all parts are purchased through the cheaper of the links (which are no where the near the cheapest you can get). 
 
-The total cost breakdown comes to roughly:
+The total cost breakdown comes to roughly the following, prices are based on the parts used (not any left overs if you buy sets of items)
 
 | Section | Subtotal |
 |---|---|
-| Electronics | £232.98 |
-| Motion | £96.50 |
-| Filament | £50.00 (based on ~£10/kg) |
+| Electronics | £169.67 |
+| Motion | £52.20 |
+| Filament | £40.00 (based on ~£8/kg for bulk) |
 | Frame | £37.17 |
 | Feed rollers | £8.23 |
 | Fasteners | £5.92 |
-| **Total** | **£430.80** |
+| **Total** | **£313.19** |

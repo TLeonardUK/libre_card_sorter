@@ -551,7 +551,7 @@ class CardSorter:
             f"send_serial G0 X{bin_position} F{self.__settings.x_feed_rate}",                                  # Move to card bin position
             f"send_serial M400",                                                                            # Wait for completion
             f"send_serial M280 P0 S180",                                                                    # Open dispenser
-            f"send_serial G4 P300",                                                                         # Wait for dispenser to open and card to fall
+            f"send_serial G4 P500",                                                                         # Wait for dispenser to open and card to fall
             f"send_serial M280 P0 S90",                                                                     # Close dispenser (finishes while moving back)
             f"send_serial G0 X{self.__settings.x_load_position} F{self.__settings.x_feed_rate}",                # Move back to card load position
             f"send_serial M400",                                                                            # Wait for completion
@@ -577,7 +577,7 @@ class CardSorter:
             self.__x_move_command(x_distance, y_out),                                                       # Move to bin, raising stack
             f"send_serial M400",                                                                            # Wait for completion
             f"send_serial M280 P0 S180",                                                                    # Open dispenser
-            f"send_serial G4 P300",                                                                         # Wait for dispenser to open and card to fall
+            f"send_serial G4 P500",                                                                         # Wait for dispenser to open and card to fall
             f"send_serial M280 P0 S90",                                                                     # Close dispenser (finishes while moving back)
             self.__x_move_command(-x_distance, y_back),                                                     # Move back to load position, raising stack
             f"send_serial G90",                                                                             # Use absolute positioning

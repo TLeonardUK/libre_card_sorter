@@ -48,10 +48,6 @@ show_nip_roller_mould_b = false;
 show_nip_drive_gear = true;
 show_nip_idler_gear = true;
 show_nip_gear = true;
-show_nip_pad_mould = true;
-show_nip_pad_cast_lid = false;
-show_nip_pad_cast_base = false;
-show_nip_pad_cast_shim = false;
 // Fills for recessed text, so it can be printed in a second filament.
 show_text_inlays = false;
 
@@ -136,21 +132,24 @@ card_bin_door_window_margin = 25;
 // The lip leans out from the door so the door prints lying on its inside without supports under the lip.
 door_handle_width = 40;
 door_handle_reach = 12;
-door_handle_thickness = 4;
+// Thick, with a broad fillet at its root, as the thinner handle broke off easily where it joins the door.
+door_handle_thickness = 6;
 door_handle_lip = 6;
 door_handle_lip_angle = 45;
 door_handle_inset = 12;
-door_handle_fillet_radius = 2;
+door_handle_fillet_radius = 4;
 // The window below a handle stops this far below its lip, so fingers behind the lip don't reach into the bin.
 door_window_handle_margin = 5;
 card_bin_door_latch_length = 25;
-// The finger's stiffness and the bump's height set how hard the door is to knock out: together these hold it about three
-// times as firmly as a 2mm finger with a 1mm bump, while bending the finger well short of breaking it.
+// The finger's stiffness and the bump's height set how hard the door is to knock out and to pull open; 1.3mm made the card
+// bin's door too stiff to open.
 card_bin_door_latch_width = 2.5;
 card_bin_door_latch_gap = 1;
 card_bin_door_latch_top_margin = 6;
 card_bin_door_latch_bump_radius = 2;
-card_bin_door_latch_bump_height = 1.3;
+card_bin_door_latch_bump_height = 1;
+// The bin's grooves keep the original bump's depth, so the lower bump fits existing bins; it only gives the door a little play.
+card_bin_door_latch_groove_depth = 1.3;
 card_bin_door_latch_bump_length = 8;
 card_bin_door_latch_groove_clearance = 0.15;
 
@@ -358,8 +357,6 @@ card_magazine_hole_scan_wall_height_size = 5;
 exit_insert_tolerance = 0.4;
 exit_insert_pocket_depth = 4;
 exit_insert_lip_height = -0.45;
-exit_insert_lead_in_height = 1.5;
-exit_insert_lead_in_angle = 20;
 exit_insert_tip_height = 0.8;
 exit_insert_post_width = 10;
 exit_insert_post_height = 5;
@@ -373,7 +370,7 @@ exit_insert_post_back_clearance = 0.1;
 // The nip: a second roller just past the exit wall, geared off the drive shaft to turn with the swing roller, presses the
 // card onto a pad set into the lip. The roller grips a card harder than the pad does, and the pad harder than one card grips
 // another, so only the top card is driven through. Reversing to park the arm turns it back, returning a second card to the stack.
-// As close to the exit wall as the lead-in allows, so a second card dragged off the stack meets the pad within a few mm.
+// Close to the exit wall, so a second card dragged off the stack meets the pad within a few mm.
 exit_nip_x = 7.5;
 // Cast in polyurethane rubber (VytaFlex 60) and glued into a recess in a tongue, which flexes down as cards pass.
 // It runs past both ends of the roller, so the roller only ever bears on the pad.
@@ -592,24 +589,6 @@ nip_roller_clamp_length = 7;
 nip_roller_locating_length = 5;
 // The far hub necks in where it runs over the insert's posts; the posts were cut down after the built roller rubbed on them.
 nip_roller_post_clearance = 1.5;
-// An open tray casting several pads face down, so the face that meets the cards comes off its flat floor.
-nip_pad_mould_count = 2;
-nip_pad_mould_wall = 2;
-nip_pad_mould_floor = 1.5;
-// Casting the pad in place in the tongue: a lid clamped on the tongue's top moulds the pad's face flush with the lip, and
-// a shim in the tongue's travel gap holds the stiff block up against the lid, so the seal doesn't rely on the flex.
-nip_pad_cast_clearance = 0.2;
-nip_pad_cast_wall = 3;
-nip_pad_cast_lid_thickness = 8;
-// Keeps the lid off the flex and root, so it bears only on the stiff block.
-nip_pad_cast_relief = 0.5;
-nip_pad_cast_floor_thickness = 2.5;
-nip_pad_cast_bolt_length = 16;
-// The pour and vent cones, as [radius at the lid's top, how far the top leans in from the slot].
-nip_pad_cast_pour = [4, 2];
-nip_pad_cast_vent = [2.5, 1];
-// Short of the recess's ends in x, so the slots stay over it if the lid sits slightly off.
-nip_pad_cast_slot_inset = 1;
 
 swing_motor_mount_thickness = 6;
 // The drive rod runs half way into the motor coupler.
@@ -636,6 +615,8 @@ card_magazine_index_tolerance = 0.3;
 card_magazine_door_thickness = 7;
 card_magazine_door_clearance = 0.25;
 card_magazine_door_rebate = 3;
+// The card bin door's bump was lowered as it was too stiff to open; the magazine door keeps the original.
+card_magazine_door_latch_bump_height = 1.3;
 card_magazine_door_tongue_length = 5;
 // From each edge of the door to the centre of a tab, between the catch and the handle.
 card_magazine_door_tab_inset = 10;
@@ -650,7 +631,7 @@ card_magazine_door_tab_bolt_recess = 0.5;
 // catching cards rising onto its sloped bottom.
 card_magazine_pad_width = 40;
 card_magazine_pad_thickness = 7;
-// How far the pad stands past the magazine wall with no cards against it. Cards above the exit's lip, and on its lead-in,
+// How far the pad stands past the magazine wall with no cards against it. Cards above the exit's lip
 // are pushed this much less the hole's tolerance towards the exit.
 card_magazine_pad_reach = 1;
 // The lifter pushes cards up onto the bottom slope, so it can be steep. It reaches behind the door by however far the door
@@ -958,15 +939,14 @@ exit_insert_screw_x = (exit_nip_x + swing_rod_radius + exit_insert_post_end) * 0
 exit_post_top = exit_insert_lip_height + exit_insert_post_height;
 exit_nip_tongue_root_x = exit_nip_x + (exit_nip_pad_length * 0.5) + exit_nip_pad_clearance + exit_nip_tongue_wall + exit_nip_tongue_flex_length;
 exit_lip_end = exit_insert_length - ((base_plate_height - exit_ramp_edge_thickness + exit_insert_lip_height) / tan(exit_ramp_angle));
-exit_insert_lead_in_length = exit_insert_lead_in_height / tan(exit_insert_lead_in_angle);
 exit_insert_tip_z = -exit_insert_pocket_depth + exit_insert_tip_height;
 exit_insert_ramp_end = exit_lip_end + ((exit_insert_lip_height - exit_insert_tip_z) / tan(exit_ramp_angle));
 
-// The insert's lead-in, lip and ramp, drawn in x/z down to bottom.
+// The insert's lip and ramp, drawn in x/z down to bottom. The lip rises square from the exit wall, with no lead-in, so only
+// the cards above it (one or two with the stack at the card stops) line up with the exit; the wall holds back those below.
 function exit_insert_profile(bottom) = [
     [0, bottom],
-    [0, exit_insert_lip_height - exit_insert_lead_in_height],
-    [exit_insert_lead_in_length, exit_insert_lip_height],
+    [0, exit_insert_lip_height],
     [exit_lip_end, exit_insert_lip_height],
     [exit_insert_ramp_end, exit_insert_tip_z],
     [exit_insert_ramp_end, bottom]
@@ -1019,19 +999,20 @@ exit_nip_root_bottom = -base_plate_height + exit_nip_root_floor_thickness;
 exit_nip_nut_bottom = exit_nip_root_bottom + exit_nip_nut_floor_thickness;
 exit_nip_bolt_x = exit_nip_tongue_root_x + exit_nip_nut_wall + (exit_nip_nut_radius * cos(30));
 exit_nip_bolt_y = exit_nip_tongue_half_width - exit_nip_bolt_inset;
-// The nip roller's grip is cast this much smaller than the swing roller's, since the built nip pressed the pad in far harder
-// than the preload; its axle stays where a full-size grip would give the preload.
-nip_roller_grip_reduction = 1;
-nip_roller_radius = swing_roller_radius + swing_roller_cast_grip_thickness - nip_roller_grip_reduction;
-// Geared up so the nip roller's surface outruns the swing roller's (measured at 22 and 23.5mm across) whatever the casting
-// variation, as one holding the card back stalled the motor; outrunning it only slides the card under the swing roller. Both
-// gears are profile shifted to mesh at the idler's existing spacing, the nip gear's tips raised to keep the contact ratio.
+// Geared up 15:13, as a nip roller slower than the swing roller held the card back and stalled the motor; outrunning it
+// only slides the card under the swing roller. Both gears are profile shifted to mesh at the idler's existing spacing, the
+// nip gear's tips raised to keep the contact ratio.
 nip_drive_gear_teeth = 15;
 nip_drive_gear_profile_shift = -0.5;
 nip_drive_gear_addendum = 0.5;
 nip_gear_teeth = 13;
 nip_gear_profile_shift = 0.5;
 nip_gear_addendum = 1.2;
+// The nip roller's grip is cast smaller than the swing roller's so, through the gearing, its surface matches the built swing
+// roller's speed. Its axle stays where a full-size grip would give the preload.
+swing_roller_measured_diameter = 23.5;
+nip_roller_radius = (swing_roller_measured_diameter * 0.5) * nip_gear_teeth / nip_drive_gear_teeth;
+nip_roller_grip_reduction = swing_roller_radius + swing_roller_cast_grip_thickness - nip_roller_radius;
 nip_center = [exit_nip_x, exit_insert_lip_height + nip_roller_radius + nip_roller_grip_reduction - exit_nip_preload];
 // The pad pushes the axle up against the tops of its bearings.
 nip_bearing_center = nip_center - [0, swing_support_clearance_radius - swing_rod_radius];
@@ -1046,20 +1027,6 @@ nip_drive_clamp_start_y = nip_hub_end_y + swing_sun_clamp_gap;
 nip_drive_hub_end_y = nip_drive_clamp_start_y + nip_hub_end_y - nip_clamp_start_y;
 nip_idler_phase = swing_mesh_phase(swing_shaft, nip_idler_center, 0, nip_drive_gear_teeth);
 nip_gear_phase = swing_mesh_phase(nip_idler_center, nip_center, nip_idler_phase, swing_gear_teeth, nip_gear_teeth);
-nip_pad_cast_tip_x = exit_nip_tongue_wall + exit_nip_tongue_slot;
-nip_pad_cast_recess_x = [exit_nip_x - (exit_nip_pad_size[0] * 0.5) - exit_nip_pad_clearance, exit_nip_x + (exit_nip_pad_size[0] * 0.5) + exit_nip_pad_clearance];
-nip_pad_cast_recess_half_width = (exit_nip_pad_size[1] * 0.5) + exit_nip_pad_clearance;
-nip_pad_cast_stiff_end_x = nip_pad_cast_recess_x[1] + exit_nip_tongue_wall;
-nip_pad_cast_inner_half_width = exit_nip_tongue_half_width + nip_pad_cast_clearance;
-nip_pad_cast_bolt_x = (nip_pad_cast_tip_x + nip_pad_cast_stiff_end_x) * 0.5;
-nip_pad_cast_bolt_y = nip_pad_cast_inner_half_width + exit_screw_clearance_radius + (nip_pad_cast_wall * 0.5);
-nip_pad_cast_half_width = nip_pad_cast_bolt_y + swing_roller_mould_nut_radius + (nip_pad_cast_wall * 0.5);
-nip_pad_cast_x0 = nip_pad_cast_tip_x - nip_pad_cast_clearance - nip_pad_cast_wall;
-nip_pad_cast_lid_top = exit_insert_lip_height + nip_pad_cast_lid_thickness;
-nip_pad_cast_floor_bottom = exit_nip_root_bottom - nip_pad_cast_floor_thickness;
-// Deep enough that the bolt's end passes right through the nut without reaching the bench.
-nip_pad_cast_nut_top = nip_pad_cast_lid_top - nip_pad_cast_bolt_length + swing_roller_mould_nut_depth;
-nip_pad_cast_wall_top = exit_nip_tongue_bottom - nip_pad_cast_relief;
 nip_roller_hub_end_y = swing_idle_support_y[0] - swing_idler_end_play;
 nip_roller_neck_radius = nip_center[1] - exit_post_top - nip_roller_post_clearance;
 nip_roller_neck_end_y = exit_channel_half_width_at(nip_center[0] + swing_roller_hub_radius) + exit_insert_post_width + nip_roller_post_clearance;
@@ -1267,9 +1234,9 @@ module card_bin_door_both_sides()
 }
 
 // A catch bump on the outer face of the door's low-y edge. Bump and groove share a centre, so the door has play up and down.
-module card_bin_door_latch_bump(radius, length)
+module card_bin_door_latch_bump(radius, length, height)
 {
-    translate([-card_bin_door_thickness * 0.5, card_bin_door_y[0] + card_bin_door_clearance + card_bin_door_latch_bump_radius - card_bin_door_latch_bump_height, card_bin_door_latch_u[1] - 3 - ((card_bin_door_latch_bump_length + length) * 0.5)])
+    translate([-card_bin_door_thickness * 0.5, card_bin_door_y[0] + card_bin_door_clearance + card_bin_door_latch_bump_radius - height, card_bin_door_latch_u[1] - 3 - ((card_bin_door_latch_bump_length + length) * 0.5)])
     {
         cylinder(r=radius, h=length, $fn=100);
     }
@@ -1291,7 +1258,7 @@ module card_bin_door_pocket()
     {
         cube([card_bin_door_tongue_swing + epsilon, card_bin_door_y[1] - card_bin_door_y[0], card_bin_door_floor_margin - 0.5]);
     }
-    card_bin_door_both_sides() card_bin_door_latch_bump(card_bin_door_latch_bump_radius + card_bin_door_latch_groove_clearance, card_bin_door_latch_bump_length + 2);
+    card_bin_door_both_sides() card_bin_door_latch_bump(card_bin_door_latch_bump_radius + card_bin_door_latch_groove_clearance, card_bin_door_latch_bump_length + 2, card_bin_door_latch_groove_depth);
     // The inside of the front wall isn't quite parallel to the outside, so clear what's left behind the door across
     // the card space, starting above the floor. The side rebates keep their backs to stop the door.
     translate([-card_bin_door_thickness - card_bin_door_skin_cut, card_bin_thickness, card_bin_door_bottom + card_bin_door_floor_margin + 2])
@@ -1345,7 +1312,7 @@ module card_bin_door()
     {
         intersection()
         {
-            card_bin_door_latch_bump(card_bin_door_latch_bump_radius, card_bin_door_latch_bump_length);
+            card_bin_door_latch_bump(card_bin_door_latch_bump_radius, card_bin_door_latch_bump_length, card_bin_door_latch_bump_height);
             // Only the bump's outside and the finger it sits on, so it doesn't bridge the slot behind the finger.
             translate([-card_bin_door_thickness, y0 - card_bin_door_latch_bump_height, card_bin_door_latch_u[0]]) cube([card_bin_door_thickness, card_bin_door_latch_bump_height + card_bin_door_latch_width, card_bin_door_latch_length]);
         }
@@ -1664,7 +1631,7 @@ function card_magazine_door_latch_top(half_top) = half_top - card_bin_door_latch
 // has play up and down.
 module card_magazine_door_latch_bump(half_top, radius, length)
 {
-    translate([card_magazine_door_mid_x, card_magazine_door_y[0] + card_magazine_door_clearance + card_bin_door_latch_bump_radius - card_bin_door_latch_bump_height, card_magazine_door_latch_top(half_top) - 3 - ((card_bin_door_latch_bump_length + length) * 0.5)])
+    translate([card_magazine_door_mid_x, card_magazine_door_y[0] + card_magazine_door_clearance + card_bin_door_latch_bump_radius - card_magazine_door_latch_bump_height, card_magazine_door_latch_top(half_top) - 3 - ((card_bin_door_latch_bump_length + length) * 0.5)])
     {
         cylinder(r=radius, h=length, $fn=100);
     }
@@ -1771,7 +1738,7 @@ module card_magazine_door_half(z0, z1)
         {
             card_magazine_door_latch_bump(z1, card_bin_door_latch_bump_radius, card_bin_door_latch_bump_length);
             // Only the bump's outside and the finger it sits on, so it doesn't bridge the slot behind the finger.
-            translate([x0, y0 - card_bin_door_latch_bump_height, latch_bottom]) cube([card_magazine_door_thickness, card_bin_door_latch_bump_height + card_bin_door_latch_width, card_bin_door_latch_length]);
+            translate([x0, y0 - card_magazine_door_latch_bump_height, latch_bottom]) cube([card_magazine_door_thickness, card_magazine_door_latch_bump_height + card_bin_door_latch_width, card_bin_door_latch_length]);
         }
     }
 }
@@ -3178,104 +3145,6 @@ module nip_idler_gear()
     }
 }
 
-// Pads are cast face down and scraped flush with the top, so the face that meets the cards is the floor's.
-module nip_pad_mould()
-{
-    pitch = exit_nip_pad_size[1] + nip_pad_mould_wall;
-    size = [exit_nip_pad_size[0] + (nip_pad_mould_wall * 2), (pitch * nip_pad_mould_count) + nip_pad_mould_wall, nip_pad_mould_floor + exit_nip_pad_size[2]];
-
-    union() difference()
-    {
-        cube(size);
-        union() for (i = [0:nip_pad_mould_count - 1])
-        {
-            translate([nip_pad_mould_wall, nip_pad_mould_wall + (i * pitch), nip_pad_mould_floor]) cube([exit_nip_pad_size[0], exit_nip_pad_size[1], exit_nip_pad_size[2] + epsilon]);
-        }
-    }
-}
-
-module nip_pad_cast_bolt_holes()
-{
-    for (side = [-1, 1])
-    {
-        translate([nip_pad_cast_bolt_x, side * nip_pad_cast_bolt_y, nip_pad_cast_floor_bottom - epsilon])
-        {
-            cylinder(r=exit_screw_clearance_radius, h=nip_pad_cast_lid_top - nip_pad_cast_floor_bottom + (epsilon * 2), $fn=100);
-        }
-    }
-}
-
-// Located on the tongue by skirts along its sides and across its tip. The pour and vent slots enter the recess's ends,
-// beyond the roller, so the stubs they leave never meet a card.
-module nip_pad_cast_lid()
-{
-    profile = exit_insert_profile(exit_nip_tongue_bottom - 1);
-    slot_y = [swing_roller_length * 0.5, nip_pad_cast_recess_half_width];
-    slot_x = [nip_pad_cast_recess_x[0] + nip_pad_cast_slot_inset, nip_pad_cast_recess_x[1] - nip_pad_cast_slot_inset];
-    length = exit_insert_ramp_end - nip_pad_cast_x0;
-
-    union() difference()
-    {
-        translate([nip_pad_cast_x0, -nip_pad_cast_half_width, exit_nip_tongue_bottom]) cube([length, nip_pad_cast_half_width * 2, nip_pad_cast_lid_top - exit_nip_tongue_bottom]);
-        intersection()
-        {
-            xz_extrude(-nip_pad_cast_inner_half_width, nip_pad_cast_inner_half_width) polygon(profile);
-            translate([nip_pad_cast_tip_x - nip_pad_cast_clearance, -nip_pad_cast_half_width, exit_nip_tongue_bottom - 1]) cube([length, nip_pad_cast_half_width * 2, nip_pad_cast_lid_top]);
-        }
-        intersection()
-        {
-            xz_extrude(-nip_pad_cast_inner_half_width, nip_pad_cast_inner_half_width) offset(delta=nip_pad_cast_relief) polygon(profile);
-            translate([nip_pad_cast_stiff_end_x, -nip_pad_cast_half_width, exit_nip_tongue_bottom - 1]) cube([length, nip_pad_cast_half_width * 2, nip_pad_cast_lid_top]);
-        }
-        for (cone = [[-1, nip_pad_cast_pour], [1, nip_pad_cast_vent]])
-        {
-            hull()
-            {
-                translate([slot_x[0], cone[0] > 0 ? slot_y[0] : -slot_y[1], exit_insert_lip_height - epsilon]) cube([slot_x[1] - slot_x[0], slot_y[1] - slot_y[0], epsilon]);
-                translate([(slot_x[0] + slot_x[1]) * 0.5, cone[0] * (((slot_y[0] + slot_y[1]) * 0.5) - cone[1][1]), nip_pad_cast_lid_top]) cylinder(r=cone[1][0], h=epsilon, $fn=100);
-            }
-        }
-        nip_pad_cast_bolt_holes();
-    }
-}
-
-// The tongue sits in it on its floor arm and root, between walls that stop short of the lid so the clamping goes through
-// the stiff block.
-module nip_pad_cast_base()
-{
-    length = exit_insert_ramp_end - nip_pad_cast_x0;
-
-    union() difference()
-    {
-        union()
-        {
-            translate([nip_pad_cast_x0, -nip_pad_cast_half_width, nip_pad_cast_floor_bottom]) cube([length, nip_pad_cast_half_width * 2, exit_nip_root_bottom - nip_pad_cast_floor_bottom]);
-            translate([nip_pad_cast_x0, -nip_pad_cast_half_width, nip_pad_cast_floor_bottom]) cube([exit_nip_tongue_root_x - nip_pad_cast_clearance - nip_pad_cast_x0, nip_pad_cast_half_width * 2, exit_nip_floor_bottom - nip_pad_cast_floor_bottom]);
-            for (side = [0, 1])
-            {
-                mirror([0, side, 0]) translate([nip_pad_cast_x0, nip_pad_cast_inner_half_width, nip_pad_cast_floor_bottom]) cube([length, nip_pad_cast_half_width - nip_pad_cast_inner_half_width, nip_pad_cast_wall_top - nip_pad_cast_floor_bottom]);
-            }
-        }
-        nip_pad_cast_bolt_holes();
-        for (side = [-1, 1])
-        {
-            translate([nip_pad_cast_bolt_x, side * nip_pad_cast_bolt_y, nip_pad_cast_floor_bottom - epsilon])
-            {
-                rotate([0, 0, 30]) cylinder(r=swing_roller_mould_nut_radius, h=nip_pad_cast_nut_top - nip_pad_cast_floor_bottom + epsilon, $fn=6);
-            }
-        }
-    }
-}
-
-// Fills the tongue's travel gap under the stiff block, sticking out past its tip to pull it out by.
-module nip_pad_cast_shim()
-{
-    x0 = nip_pad_cast_x0 - nip_pad_cast_wall;
-    top = exit_nip_tongue_bottom - nip_pad_cast_clearance;
-
-    union() translate([x0, -exit_nip_tongue_half_width, exit_nip_floor_top]) cube([nip_pad_cast_stiff_end_x - nip_pad_cast_clearance - x0, exit_nip_tongue_half_width * 2, top - exit_nip_floor_top]);
-}
-
 // Half of the mould for casting a roller's grip, modelled upright with the roller's -y end up: z is along the roller
 // (z = -y on the roller) and the halves split on y = 0. Half "a" takes the bolts' heads and has the groove;
 // half "b" has the nuts and ridge. The roller's hubs locate it, one in a socket in the base and one
@@ -3596,6 +3465,9 @@ module swing_externals()
             y_bore(swing_shaft, swing_clutch_spring_inner_radius, swing_clutch_collar_y[1], -swing_drive_arm_outer_y, $fn=100);
         }
     }
+    // A card fed out onto the pad, its leading edge at the pad's far end, for checking the exit's fit around it.
+    card_end_x = exit_nip_x + (exit_nip_pad_size[0] * 0.5);
+    color("blue") translate([card_end_x - card_width, -card_depth * 0.5, exit_insert_lip_height]) cube([card_width, card_depth, card_thickness]);
 }
 
 // Lets the roller hub and axle drop past the walls when the arm swings down onto its stop.
@@ -5325,23 +5197,6 @@ if (show_nip_idler_gear)
 if (show_nip_gear)
 {
     place(exit_position) color("indianred") nip_gear();
-}
-if (show_nip_pad_mould)
-{
-    place(exit_position + [exit_insert_length + 10, -exit_nip_pad_size[1], -exit_insert_pocket_depth]) color("lightsalmon") nip_pad_mould();
-}
-// Shown around the tongue in place.
-if (show_nip_pad_cast_lid)
-{
-    place(exit_position) color("firebrick") nip_pad_cast_lid();
-}
-if (show_nip_pad_cast_base)
-{
-    place(exit_position) color("moccasin") nip_pad_cast_base();
-}
-if (show_nip_pad_cast_shim)
-{
-    place(exit_position) color("lawngreen") nip_pad_cast_shim();
 }
 if (show_swing_drive_arm)
 {
