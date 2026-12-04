@@ -94,6 +94,7 @@ class CardInfoCache:
         card_info = None
         for key, value in self.__sources:
             if (key == dataset_name):
+                print("Downloading card info ..")
                 card_info = value.get_card_info(id, data_url)
                 if (card_info != None):
                     break
@@ -319,6 +320,8 @@ class CardIdentifier:
 
         formatted_image = self.__format_image(image)
 
+        print("Identifying")
+        
         # Get confidence of normal image
         (index, confidence) = self.__get_index_and_confidence(formatted_image)
 
@@ -366,6 +369,8 @@ class CardIdentifier:
             identity.preview_image = self.__image_cache.find(metadata.id, info.preview_image_url)
         Thread(target=load_preview_image, daemon=True).start()
 
+        print("Identified")
+
         return identity
 
     # Takes multiple images of the same card with different lighting
@@ -373,6 +378,8 @@ class CardIdentifier:
     def identify_foil(self, images):
         
         self.__load_models()
+        
+        print("Identifying foil")
         
         # Averaging down to a small size smooths out sensor noise, which would otherwise look like colour shifting.
         size = (64, int(64 * images[0].height / images[0].width))

@@ -26,7 +26,8 @@ show_card_mover_plate = false;
 show_card_mover_plate_motor = false;
 show_card_mover_plate_spindle = false;
 show_card_mover = false;
-show_card_mover_slide = false;
+show_card_mover_slide = true;
+show_beam_sensor_fit_test = true;
 show_limit_switch_mount = false;
 show_limit_switch_mount_small = false;
 show_limit_switch_carrier = true;
@@ -98,10 +99,14 @@ card_thickness = 0.31;
 card_bin_tolerance = 1;
 card_bin_thickness = 8;
 card_bin_count = 1;
-card_bin_offset = 40 - 100;
+// Where the extrusion the bin stands on sits in the bin's x. It sets the column 37mm further back from the slide's lip
+// than it was: a card that comes down along the back wall lands on the corner of the card below and stays standing
+// (software/utils/simulation/bin_drop.py), and from here cards land clear of it. Much further and they hit the door's top.
+card_bin_offset = 40 - 63;
 // The bin leans back as it rises, and cards land on a floor tipped towards its front (+x) wall.
 card_bin_skew_offset = 132;
-// Steep enough that a card left leaning on the back wall slides its bottom edge forwards and drops flat.
+// Steep enough that a card left leaning on the back wall slides its bottom edge forwards and drops flat, on the bare
+// floor; on other cards it seats on their corner instead (see card_bin_offset).
 card_bin_floor_angle = 28;
 // Where the floor meets the inside of the front wall, in the bin's x/z; the door is shaped around this point.
 // The chute runs down into the base as far as leaves 4mm of base under the recess the door's tongue hooks into.
@@ -208,8 +213,8 @@ tbolt_shank_height = 45;
 extrusion_bolt_slot_width = 6.5;
 extrusion_bolt_slot_length = 11;
 
-card_mover_top_bar_height = 350 - 50;
-card_mover_bottom_bar_height = 290 - 50;
+card_mover_top_bar_height = 350 - 60;
+card_mover_bottom_bar_height = 290 - 60;
 
 card_mover_bearing_rod_radius = 8 * 0.5;
 card_mover_bearing_rod_height = 600;
@@ -288,6 +293,35 @@ card_mover_slide_height = 3;
 card_mover_slide_depth = 90;
 card_mover_slide_mid_depth = 66;              
 card_mover_slide_drop = 113;              
+
+// An IR break-beam sensor half (emitter or receiver), measured from the user's: the LED sits in a collar near one end
+// and the mounting hole near the other, where the wires come out.
+beam_sensor_length = 20;
+beam_sensor_width = 10;
+beam_sensor_thickness = 8;
+beam_sensor_lens_offset = 5.5;
+beam_sensor_hole_offset = 4.5;
+beam_sensor_lens_radius = 8 * 0.5;
+beam_sensor_lens_depth = 7;
+// The fit test's solid under the pocket, so its recess for the LED doesn't run through.
+beam_sensor_fit_test_base = beam_sensor_lens_depth + 1.5;
+beam_sensor_slack = 0.3;
+beam_sensor_aperture_radius = 1.5;
+beam_sensor_nut_radius = (5.5 + 0.3) / sqrt(3);
+beam_sensor_nut_depth = 2.6;
+beam_sensor_nut_inset = 1.2;
+// An M3x12 bolt through the sensor's 8mm body.
+beam_sensor_bolt_depth = 5;
+
+// The beam crosses the bed square to it, where a card waiting on the servo's stop covers it, so the sensor reads
+// steadily whether the slide holds a card. Measured up the bed from its lip and across from its centre, on the side
+// away from the servo. The emitter sits under the bed and the receiver over the chute's roof, both looking through
+// holes so nothing stands into the card's path.
+card_mover_slide_sensor_from_lip = 35;
+card_mover_slide_sensor_y = 15;
+card_mover_slide_sensor_emitter_base = 6;
+// Above the bed's top, clear of the roof across the receiver's footprint.
+card_mover_slide_sensor_receiver_height = 16.5;
 
 sg90_width = 22.4;
 sg90_height = 16;
@@ -919,7 +953,7 @@ card_mover_bar_mid_height = (card_mover_top_bar_height + card_mover_bottom_bar_h
 card_mover_bottom_bar_offset = card_mover_bottom_bar_height - card_mover_bar_mid_height;
 card_mover_top_bar_offset = card_mover_top_bar_height - card_mover_bar_mid_height;
 card_mover_position = [-extrusion_short_depth + card_mover_bar_offset - (card_mover_bearing_rod_radius * 0.5), 120, card_mover_bar_mid_height];
-card_mover_slide_position = [-extrusion_short_depth, 120, extrusion_short_height + card_magazine_height + base_plate_height];
+card_mover_slide_position = [-extrusion_short_depth, 120, extrusion_short_height + card_magazine_height + base_plate_height - 10];
 card_mover_clamp_positions = [for (y = [extrusion_short_width * 0.5, -(extrusion_short_width * 0.5) + card_mover_plate_length], z = [card_mover_top_bar_height, card_mover_bottom_bar_height]) [-extrusion_short_depth + card_mover_bar_offset, y, z]];
 card_mover_plate_motor_position = [-extrusion_short_depth - (extrusion_short_height * 0.5) - (extrusion_motor_mount_width * 0.5), -extrusion_motor_mount_height, card_mover_bar_mid_height - (extrusion_motor_mount_depth * 0.5)];
 card_mover_plate_spindle_position = [card_mover_plate_motor_position[0], extrusion_long_depth + extrusion_motor_mount_height, card_mover_plate_motor_position[2]];
@@ -4241,9 +4275,48 @@ module card_mover_slide()
                 card_mover_slide_profile(30, 30, true, bottom_height_offset, forward_offset);
                 card_mover_slide_profile(30, 30, false, bottom_height_offset, forward_offset);
             }
+
+            card_mover_slide_sensor_frame()
+            {
+                translate([0, card_mover_slide_sensor_y, -(card_mover_slide_height * 2) - card_mover_slide_sensor_emitter_base])
+                {
+                    mirror([0, 0, 1]) beam_sensor_mount(card_mover_slide_sensor_emitter_base + card_mover_slide_height);
+                }
+            }
+            // The receiver's base is cut to the roof swept outwards, so it stops at the roof's inside face.
+            intersection()
+            {
+                card_mover_slide_sensor_frame()
+                {
+                    translate([0, card_mover_slide_sensor_y, card_mover_slide_sensor_receiver_height]) beam_sensor_mount(card_mover_slide_sensor_receiver_height);
+                }
+                union()
+                {
+                    for (k = [0 : 3 : card_mover_slide_sensor_receiver_height + beam_sensor_thickness])
+                    {
+                        translate([k / sqrt(2), 0, final_step_offset + (k / sqrt(2))])
+                        {
+                            card_mover_slide_profile(30, 30, true, bottom_offset, forward_offset);
+                            card_mover_slide_profile(30, 30, false, bottom_offset, forward_offset);
+                        }
+                    }
+                }
+            }
         }
         union()
         {
+            card_mover_slide_sensor_frame()
+            {
+                translate([0, card_mover_slide_sensor_y, -(card_mover_slide_height * 2) - card_mover_slide_sensor_emitter_base])
+                {
+                    mirror([0, 0, 1]) beam_sensor_mount_cuts();
+                }
+                translate([0, card_mover_slide_sensor_y, card_mover_slide_sensor_receiver_height]) beam_sensor_mount_cuts();
+                translate([0, card_mover_slide_sensor_y, -(card_mover_slide_height * 2) - card_mover_slide_sensor_emitter_base])
+                {
+                    cylinder(r=beam_sensor_aperture_radius, h=(card_mover_slide_height * 2) + card_mover_slide_sensor_emitter_base + card_mover_slide_sensor_receiver_height, $fn=100);
+                }
+            }
 
             // Cut out hole for server rotator. 
             translate([card_mover_slide_drop * 0.8 - 10, 0, -card_mover_slide_drop * 0.8 - 20])
@@ -4259,6 +4332,18 @@ module card_mover_slide()
         }
     }
 
+    if (show_externals)
+    {
+        card_mover_slide_sensor_frame()
+        {
+            translate([0, card_mover_slide_sensor_y, -(card_mover_slide_height * 2) - card_mover_slide_sensor_emitter_base])
+            {
+                mirror([0, 0, 1]) color("blue") beam_sensor();
+            }
+            translate([0, card_mover_slide_sensor_y, card_mover_slide_sensor_receiver_height]) color("blue") beam_sensor();
+        }
+    }
+
     // Add mount for stopping servo            
     translate([card_mover_slide_drop * 0.8 - 10, -5.5, -card_mover_slide_drop * 0.8 - 20])
     {
@@ -4268,6 +4353,63 @@ module card_mover_slide()
             {
                 sg90_mount(1.0);
             }
+        }
+    }
+}
+
+// Places children on the bed's top surface where the sensor's beam crosses it, z along the bed's normal and x down it.
+module card_mover_slide_sensor_frame()
+{
+    along = card_mover_slide_drop - (card_mover_slide_sensor_from_lip / sqrt(2));
+    translate([7 + along, 0, -(base_plate_height * 0.5) - 7 - along] + ([1, 0, 1] * card_mover_slide_height / sqrt(2)))
+    {
+        rotate([0, 45, 0]) children();
+    }
+}
+
+// A pocket for a beam sensor lying on z = 0 with its LED looking down -z, its wire end towards +y; open at that end and
+// on top, bolted through into a nut slid in from +x. base_depth is the solid under it.
+module beam_sensor_mount(base_depth)
+{
+    wall = component_wall_thickness + beam_sensor_slack;
+    translate([-(beam_sensor_width * 0.5) - wall, -beam_sensor_lens_offset - wall, -base_depth])
+    {
+        cube([beam_sensor_width + (wall * 2), beam_sensor_length + wall + beam_sensor_slack, base_depth + beam_sensor_thickness]);
+    }
+}
+
+// One sensor pocket on its own, to check the sensor fits before printing the whole slide.
+module beam_sensor_fit_test()
+{
+    difference()
+    {
+        beam_sensor_mount(beam_sensor_fit_test_base);
+        beam_sensor_mount_cuts();
+        translate([0, 0, -beam_sensor_fit_test_base - epsilon]) cylinder(r=beam_sensor_aperture_radius, h=beam_sensor_fit_test_base + (epsilon * 2), $fn=100);
+    }
+}
+
+module beam_sensor()
+{
+    translate([-beam_sensor_width * 0.5, -beam_sensor_lens_offset, 0]) cube([beam_sensor_width, beam_sensor_length, beam_sensor_thickness]);
+    translate([0, 0, -beam_sensor_lens_depth]) cylinder(r=beam_sensor_lens_radius, h=beam_sensor_lens_depth, $fn=100);
+}
+
+module beam_sensor_mount_cuts()
+{
+    hole_y = beam_sensor_length - beam_sensor_lens_offset - beam_sensor_hole_offset;
+    translate([-(beam_sensor_width * 0.5) - beam_sensor_slack, -beam_sensor_lens_offset - beam_sensor_slack, 0])
+    {
+        cube([beam_sensor_width + (beam_sensor_slack * 2), beam_sensor_length + (beam_sensor_slack * 2) + epsilon, beam_sensor_thickness + epsilon]);
+    }
+    translate([0, 0, -beam_sensor_lens_depth]) cylinder(r=beam_sensor_lens_radius + beam_sensor_slack, h=beam_sensor_lens_depth + epsilon, $fn=100);
+    translate([0, hole_y, -beam_sensor_bolt_depth]) cylinder(r=exit_screw_clearance_radius, h=beam_sensor_bolt_depth + epsilon, $fn=100);
+    translate([0, hole_y, -beam_sensor_nut_inset - beam_sensor_nut_depth])
+    {
+        hull()
+        {
+            cylinder(r=beam_sensor_nut_radius, h=beam_sensor_nut_depth, $fn=6);
+            translate([beam_sensor_width, 0, 0]) cylinder(r=beam_sensor_nut_radius, h=beam_sensor_nut_depth, $fn=6);
         }
     }
 }
@@ -5136,6 +5278,11 @@ if (show_card_mover)
 if (show_card_mover_slide)
 {
     place(card_mover_slide_position) color("salmon") card_mover_slide();
+}
+if (show_beam_sensor_fit_test)
+{
+    // Beside the machine, clear of everything else.
+    place([0, -60, beam_sensor_fit_test_base]) color("teal") beam_sensor_fit_test();
 }
 if (show_limit_switch_mount)
 {

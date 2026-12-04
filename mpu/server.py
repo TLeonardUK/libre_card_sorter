@@ -304,4 +304,4 @@ if __name__ == "__main__":
                 serial_instance.write((line + "\n").encode("ascii"))
             serial_send_queue = []
 
-        time.sleep(0.01)
+        time.sleep(0.001)

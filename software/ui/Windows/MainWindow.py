@@ -61,11 +61,6 @@ from PyQt6.QtWidgets import (
     QCheckBox
 )
 
-class CardListTreeWidgetItem(QTreeWidgetItem):
-    def __init__(self, parent):
-        super().__init__(parent)
-        self.entry = None
-
 class ProjectListWorkflowWidgetItem(QTreeWidgetItem):
     def __init__(self, parent):
         super().__init__(parent)
@@ -115,6 +110,9 @@ class MainWindow(QMainWindow):
             bin_index = saved_entry[3] if len(saved_entry) > 3 else None
             self.card_list.add(identity, bin_index, saved_entry[2])
         self.saved_card_list_revision = self.card_list.get_revision()
+        # Tree items by (card id, is foil, bin index), rebuilt only when the card list's revision changes.
+        self.card_list_items = {}
+        self.card_list_widget_revision = None
 
         for child in CardSource.__subclasses__():
             source = child()
@@ -165,6 +163,7 @@ class MainWindow(QMainWindow):
             "X Limit":      ("Triggered", []),
             "Y Limit":      ("Triggered", []),
             "Card Probe":   ("Triggered", []),
+            "Slide Card":   ("Empty", []),
             "Status":       ("Disconnected", []),
         }
         
@@ -241,7 +240,7 @@ class MainWindow(QMainWindow):
         return int(self.feed_rate_line_edit.text())    
                 
     def __is_workflow_active(self):
-        return (self.workflow_executor != None and (self.workflow_executor.get_run_state() == WorkflowExecutorRunState.RUNNING or self.workflow_executor.get_run_state() == WorkflowExecutorRunState.PAUSED))
+        return (self.workflow_executor != None and self.workflow_executor.get_run_state() in (WorkflowExecutorRunState.RUNNING, WorkflowExecutorRunState.PAUSED, WorkflowExecutorRunState.CARD_STUCK))
 
     def __queue_device_operation(self, operation):
         if (not self.card_sorter.is_connected() or self.__is_workflow_active()):
@@ -953,6 +952,17 @@ class MainWindow(QMainWindow):
                 self.workflow_executor.mark_bins_as_empty()
                 self.workflow_executor.resume()
 
+            elif (self.workflow_executor.get_run_state() == WorkflowExecutorRunState.CARD_STUCK):
+                # Paused before the message is shown, as polling carries on while it's open.
+                self.workflow_executor.acknowledge_stuck_card()
+
+                msg = QMessageBox()
+                msg.setIcon(QMessageBox.Icon.Warning)
+                msg.setText(f"{self.workflow_executor.get_stuck_card_message()} The workflow has been paused.\n\nPlease remove the card by hand, then click Resume.")
+                msg.setInformativeText(f"")
+                msg.setWindowTitle("Card Stuck")
+                msg.exec()
+
             elif (self.workflow_executor.get_run_state() == WorkflowExecutorRunState.COMPLETED):
                 msg = QMessageBox()
                 msg.setIcon(QMessageBox.Icon.Information)
@@ -1112,6 +1122,7 @@ class MainWindow(QMainWindow):
         self.device_properties_labels["X Limit"].setText("Triggered" if self.card_sorter.get_limit_state()[0] else "Open")
         self.device_properties_labels["Y Limit"].setText("Triggered" if self.card_sorter.get_limit_state()[1] else "Open")
         self.device_properties_labels["Card Probe"].setText("Triggered" if self.card_sorter.get_limit_state()[2] else "Open")
+        self.device_properties_labels["Slide Card"].setText("Present" if self.card_sorter.get_slide_card_present() else "Empty")
         self.device_properties_labels["Status"].setText(self.card_sorter.get_state().name.replace("_", " ").title())
 
         self.__update_card_list()
@@ -1317,62 +1328,48 @@ class MainWindow(QMainWindow):
         self.project_tree_widget.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
 
     def __update_card_list(self):
-        if (self.settings.persistent_card_list and self.card_list.get_revision() != self.saved_card_list_revision):
+        revision = self.card_list.get_revision()
+        if (revision == self.card_list_widget_revision):
+            return
+        self.card_list_widget_revision = revision
+
+        if (self.settings.persistent_card_list and revision != self.saved_card_list_revision):
             self.__save_card_list()
 
-        root_widget = self.card_list_tree_widget.invisibleRootItem()
-
-        # Update / Add existing widgets
         card_list = self.card_list.get_entries()
         total_cards = 0
         total_price = 0.0
+        listed_keys = set()
         for entry in card_list:
+            price = entry.card_identity.info.attributes[CardFieldName.PRICE_USD_FOIL] if entry.card_identity.is_foil else entry.card_identity.info.attributes[CardFieldName.PRICE_USD_NONFOIL]
             total_cards += entry.quantity
-            total_price += entry.quantity * (entry.card_identity.info.attributes[CardFieldName.PRICE_USD_FOIL] if entry.card_identity.is_foil else entry.card_identity.info.attributes[CardFieldName.PRICE_USD_NONFOIL])
+            total_price += entry.quantity * price
 
-            exists = False
-            for i in range(root_widget.childCount()):
-                child = root_widget.child(i)
-                child_entry = child.entry
-                if (entry.card_identity.is_foil == child_entry.card_identity.is_foil and 
-                    entry.card_identity.info.id == child_entry.card_identity.info.id and
-                    entry.bin_index == child_entry.bin_index):               
-                    child.setText(3, str(entry.quantity))
-                    exists = True
-                    
-            if (not exists):
-                item = CardListTreeWidgetItem(self.card_list_tree_widget)
-                item.entry = entry
+            key = (entry.card_identity.info.id, entry.card_identity.is_foil, entry.bin_index)
+            listed_keys.add(key)
+            item = self.card_list_items.get(key)
+            if (item == None):
+                item = QTreeWidgetItem(self.card_list_tree_widget)
                 item.setText(0, entry.card_identity.info.name)
                 item.setText(1, entry.card_identity.info.attributes[CardFieldName.RARITY])
                 item.setText(2, "Foil" if entry.card_identity.is_foil else "Normal")
-                item.setText(3, str(entry.quantity))
-                item.setText(4, "$" + str(entry.card_identity.info.attributes[CardFieldName.PRICE_USD_FOIL] if entry.card_identity.is_foil else entry.card_identity.info.attributes[CardFieldName.PRICE_USD_NONFOIL]))
+                item.setText(4, "$" + str(price))
                 item.setText(5, "" if entry.bin_index == None else str(entry.bin_index + 1))
 
                 image_url = QUrl.fromLocalFile(get_card_image_path(entry.card_identity.info.id)).toString()
                 for column in range(self.card_list_tree_widget.columnCount()):
                     item.setToolTip(column, f'<img src="{image_url}" width="250" height="349">')
 
+                self.card_list_items[key] = item
+            item.setText(3, str(entry.quantity))
+
         self.total_cards_label.setText(f"Total Cards: {total_cards}")
         self.total_card_price_label.setText(f"Total Card Price: ${total_price:.2f}")
 
-        # Remove unused cards
-        i = 0
-        while (i < root_widget.childCount()):
-            child = root_widget.child(i)
-            child_entry = child.entry
-            exists = False
-            for entry in card_list:
-                if (entry.card_identity.is_foil == child_entry.card_identity.is_foil and 
-                    entry.card_identity.info.id == child_entry.card_identity.info.id and
-                    entry.bin_index == child_entry.bin_index):               
-                    exists = True
-                    break
-            if (not exists):
-                root_widget.removeChild(child)
-            else:
-                i += 1
+        root_widget = self.card_list_tree_widget.invisibleRootItem()
+        for key in list(self.card_list_items.keys()):
+            if (key not in listed_keys):
+                root_widget.removeChild(self.card_list_items.pop(key))
 
     def __clear_card_list_clicked(self, s):
         self.card_list.clear()

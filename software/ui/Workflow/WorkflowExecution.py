@@ -20,6 +20,7 @@ class WorkflowExecutorRunState(Enum):
     BIN_FULL = 4
     COMPLETED = 5
     ERROR = 6
+    CARD_STUCK = 7
 
 class WorkflowExecutorInvalidStateException(Exception):
     pass
@@ -85,6 +86,7 @@ class WorkflowExecutor:
         self.__is_shut_down = False
         self.__was_interrupted = False
         self.__error = ""
+        self.__stuck_card_message = ""
         self.__workflow = None
         self.__workflow_depends_on_foil = False
         self.__identifying_card = False
@@ -191,6 +193,13 @@ class WorkflowExecutor:
         
         cycle_start_time = time.monotonic()
 
+        # A card the last delivery didn't drop would go to the next card's bin with it.
+        self.__run_sorter_operation(self.__card_sorter.check_slide_card)
+        self.__wait_until_sorter_idle()
+        if (self.__card_sorter.get_slide_card_present()):
+            self.__report_stuck_card("A card was left in the card mover after the last one was delivered.")
+            return
+
         # Load the next card to the top of the stack.
         self.__run_sorter_operation(self.__card_sorter.load_card)
         self.__wait_until_sorter_idle()
@@ -237,6 +246,12 @@ class WorkflowExecutor:
 
             print(f"Card={card_identity.info.name} Foil={card_identity.is_foil}")
 
+        # Bins are only chosen, and the card counted, once it's in the funnel, as a card that won't feed is taken out by hand.
+        if (not self.__dispense_card()):
+            self.__identifying_card = False
+            self.__report_stuck_card(f"A card could not be fed into the card mover after {self.__settings.card_feed_attempts} attempts.")
+            return
+
         # Match the workflow rules to select the correct bin for this card.
         target_bin_index = self.__workflow_state.select_bin(card_identity)
 
@@ -246,11 +261,38 @@ class WorkflowExecutor:
         self.__track_card(card_identity, target_bin_index)
         
         # Deliver the card to the selected bin.
-        self.__run_sorter_operation(self.__card_sorter.deliver_card_to_bin, target_bin_index)
+        self.__run_sorter_operation(self.__card_sorter.deliver_dispensed_card_to_bin, target_bin_index)
         self.__wait_until_sorter_idle()            
 
         # Only recent cards are averaged so the rate follows changes in speed (e.g. foil checks).
         self.__card_cycle_durations = self.__card_cycle_durations[-9:] + [time.monotonic() - cycle_start_time]
+
+    def __report_stuck_card(self, message):
+        self.__stuck_card_message = message
+        self.__run_state = WorkflowExecutorRunState.CARD_STUCK
+
+    # Feeds the card on top of the stack into the funnel, feeding it again if the funnel's sensor doesn't see it arrive.
+    # Returns whether it arrived.
+    def __dispense_card(self):
+        for attempt in range(self.__settings.card_feed_attempts):
+            # A retry probes for the top of the stack again, as each feed backs the stack off.
+            if (attempt == 0):
+                self.__run_sorter_operation(self.__card_sorter.dispense_card)
+            else:
+                print(f"Card not seen in the funnel, feeding again (attempt {attempt + 1} of {self.__settings.card_feed_attempts}).")
+                self.__run_sorter_operation(self.__card_sorter.feed_card)
+
+            # The card can still be sliding down into the funnel once the roller has parked, so it's watched for a while
+            # from then rather than read once; feeding again too soon would feed a second card on top of it.
+            deadline = None
+            while (deadline == None or time.monotonic() < deadline):
+                self.__run_sorter_operation(self.__card_sorter.check_slide_card)
+                self.__wait_until_sorter_idle()
+                if (self.__card_sorter.get_slide_card_present()):
+                    return True
+                if (deadline == None):
+                    deadline = time.monotonic() + self.__settings.card_feed_wait_time
+        return False
 
     # Marks all bins as containing no cards.
     def mark_bins_as_empty(self):
@@ -302,6 +344,15 @@ class WorkflowExecutor:
         if (self.__run_state != WorkflowExecutorRunState.RUNNING):
             raise WorkflowExecutorInvalidStateException()
         self.__run_state = WorkflowExecutorRunState.PAUSED
+
+    # What went wrong with the card that has to be removed by hand.
+    def get_stuck_card_message(self):
+        return self.__stuck_card_message
+
+    # Pauses once a stuck card has been reported, so it can be removed by hand and the workflow resumed.
+    def acknowledge_stuck_card(self):
+        if (self.__run_state == WorkflowExecutorRunState.CARD_STUCK):
+            self.__run_state = WorkflowExecutorRunState.PAUSED
 
     # Resumes previously paused executions, or carries on once full bins have been emptied.
     def resume(self):

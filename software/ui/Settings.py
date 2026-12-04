@@ -84,6 +84,8 @@ class Settings:
         "y_dispense_card_backoff_distance":                 "How far the Y axis moves (mm) between the two Z pushes, so the next card isn't fed with it.",
         "y_load_approach_distance":                         "How far below the previous card (mm) the stack is raised to at full speed before probing for the next one.",
         "z_park_distance":                                  "How far the Z axis moves back (mm) to park the roller.",
+        "card_feed_attempts":                               "How many times a card is fed before the workflow pauses for it to be removed by hand, if the mover's sensor never sees it arrive.",
+        "card_feed_wait_time":                              "How long (s) after a feed the mover's sensor is watched for the card to arrive before it's fed again.",
         "webcam_crop_left":                                 "Left edge of the webcam crop, as a fraction of the frame width.",
         "webcam_crop_right":                                "Right edge of the webcam crop, as a fraction of the frame width.",
         "webcam_crop_top":                                  "Top edge of the webcam crop, as a fraction of the frame height.",
@@ -104,6 +106,7 @@ class Settings:
         ("Bins",                ["bin_count", "x_bin_offset", "x_bin_stride"]),
         ("Y Axis",              ["y_feed_rate", "y_max_feed_rate", "y_max_acceleration", "y_axis_range", "y_load_approach_distance", "y_dispense_card_backoff_distance", "card_thickness"]),
         ("Z Axis",              ["z_feed_rate", "z_max_feed_rate", "z_max_acceleration", "z_dispense_grip_card_distance", "z_dispense_feed_card_distance", "z_park_distance"]),
+        ("Card Feeding",        ["card_feed_attempts", "card_feed_wait_time"]),
         ("Webcam",              ["webcam_exposure", "webcam_focus", "webcam_white_balance", "webcam_brightness", "webcam_crop_left", "webcam_crop_right", "webcam_crop_top", "webcam_crop_bottom"]),
         ("Card List",           ["persistent_card_list"]),
         ("Debugging",           ["verbose"]),
@@ -152,6 +155,8 @@ class Settings:
         self.y_dispense_card_backoff_distance = -20
         self.y_load_approach_distance = 2
         self.z_park_distance = 35
+        self.card_feed_attempts = 5
+        self.card_feed_wait_time = 1.0
 
         self.webcam_crop_left = 0.2925
         self.webcam_crop_right = 0.78

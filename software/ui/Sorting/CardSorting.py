@@ -75,6 +75,7 @@ class CardSorter:
         self.__x_limit_hit = False
         self.__y_limit_hit = False
         self.__z_limit_hit = False
+        self.__slide_card_present = False
         self.__loaded_y_pos = None
         self.__servo_state = False
         self.__light_state = False
@@ -286,6 +287,10 @@ class CardSorter:
             elif (raw.startswith("z_min:")):
                 value = raw[7:].strip()
                 self.__z_limit_hit = (value != "open")
+            # The card mover slide's break-beam sensor, wired as Z's max endstop.
+            elif (raw.startswith("z_max:")):
+                value = raw[7:].strip()
+                self.__slide_card_present = (value != "open")
             # Status messages
             elif (raw.startswith("echo") or raw.startswith("busy") or raw.startswith("buzy") or raw.startswith("Reporting endstop status")):   
                 pass # Starts updates, we don't care
@@ -370,6 +375,9 @@ class CardSorter:
     
     def get_limit_state(self):        
         return (self.__x_limit_hit, self.__y_limit_hit, self.__z_limit_hit)
+
+    def get_slide_card_present(self):
+        return self.__slide_card_present
 
     def get_servo_state(self):
         return self.__servo_state
@@ -557,7 +565,25 @@ class CardSorter:
             f"send_serial M400",                                                                            # Wait for completion
         ])
 
-    def deliver_card_to_bin(self, bin_index):        
+    # Pushes the card on top of the stack out into the funnel at the load position.
+    def dispense_card(self):
+        commands = [
+            f"send_serial G90",                                                                             # Use absolute positioning
+            f"send_serial G0 X{self.__settings.x_load_position} F{self.__settings.x_feed_rate}",                # Move to card load position
+        ]
+        commands.extend(self.__dispense_card_commands())
+        commands.append(f"send_serial G90")                                                                 # Use absolute positioning
+        self.__run_command_list(CardSorterState.FEEDING_CARD, commands)
+
+    # Reads the funnel's sensor once every move has finished; get_slide_card_present then holds the result.
+    def check_slide_card(self):
+        self.__run_command_list(CardSorterState.POLLING_STATE, [
+            "send_serial M400",                                                                             # Wait for completion
+            "send_serial M119",                                                                             # Get limit switch (and sensor) state
+        ])
+
+    # Takes the card dispense_card left in the funnel to a bin, drops it, and returns to the load position.
+    def deliver_dispensed_card_to_bin(self, bin_index):        
         
         x_distance = self.__settings.x_bin_offset + (self.__settings.x_bin_stride * bin_index) - self.__settings.x_load_position
 
@@ -569,11 +595,7 @@ class CardSorter:
         y_back = min(y_alongside, raise_distance - y_out)
         
         commands = [
-            f"send_serial G90",                                                                             # Use absolute positioning
-            f"send_serial G0 X{self.__settings.x_load_position} F{self.__settings.x_feed_rate}",                # Move to card load position
-        ]
-        commands.extend(self.__dispense_card_commands())
-        commands.extend([
+            f"send_serial G91",                                                                             # Use relative positioning
             self.__x_move_command(x_distance, y_out),                                                       # Move to bin, raising stack
             f"send_serial M400",                                                                            # Wait for completion
             f"send_serial M280 P0 S180",                                                                    # Open dispenser
@@ -581,7 +603,7 @@ class CardSorter:
             f"send_serial M280 P0 S90",                                                                     # Close dispenser (finishes while moving back)
             self.__x_move_command(-x_distance, y_back),                                                     # Move back to load position, raising stack
             f"send_serial G90",                                                                             # Use absolute positioning
-        ])
+        ]
         self.__run_command_list(CardSorterState.DELIVERING_CARD, commands)
 
     def move_to_bin(self, bin_index):

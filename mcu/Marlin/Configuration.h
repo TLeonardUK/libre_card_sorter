@@ -1953,7 +1953,10 @@
  */
 //#define X_SAFETY_STOP
 //#define Y_SAFETY_STOP
-//#define Z_SAFETY_STOP
+// The card mover slide's break-beam receiver, on the E0-STOP port, so M119 reports whether a card is waiting in the
+// slide as z_max. It never stops a move: endstops are only checked while homing and G38 probing, which don't move Z.
+#define Z_SAFETY_STOP
+#define Z_MAX_PIN PC15
 //#define I_SAFETY_STOP
 //#define J_SAFETY_STOP
 //#define K_SAFETY_STOP
