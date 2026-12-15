@@ -16,9 +16,9 @@ training_csv_filename = "training.csv"
 clean = True
 
 # Model used to generate the image embeddings stored alongside each card for image-to-image matching
-embedding_model = "openai/clip-vit-base-patch32"
-embedding_model_path = "models/clip-vit-base-patch32"
-embedding_batch_size = 512
+embedding_model = "openai/clip-vit-large-patch14"
+embedding_model_path = "models/clip-vit-large-patch14"
+embedding_batch_size = 256
 embedding_num_workers = 16
 
 def ResizeImage(image):

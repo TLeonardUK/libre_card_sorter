@@ -20,17 +20,21 @@ show_card_magazine_door_top = true;
 show_card_magazine_door_bottom = true;
 show_card_magazine_pad = true;
 show_gantry = true;
-show_card_bin = true;
-show_card_bin_door = true;
+show_card_bin = false;
+show_card_bin_door = false;
+show_card_drawer = true;
+show_card_drawer_shallow = true;
+show_card_drawer_guide = true;
+show_card_drawer_guide_spacer = true;
 show_card_mover_plate = false;
 show_card_mover_plate_motor = false;
 show_card_mover_plate_spindle = false;
-show_card_mover = false;
-show_card_mover_slide = true;
+show_card_mover = true;
 show_beam_sensor_fit_test = true;
 show_limit_switch_mount = false;
 show_limit_switch_mount_small = false;
 show_limit_switch_carrier = true;
+show_limit_switch_feeler = true;
 show_swing_sun_gear = false;
 show_swing_clutch_collar = false;
 show_swing_idler_gear = false;
@@ -39,6 +43,7 @@ show_swing_roller_mould_a = false;
 show_swing_roller_mould_b = false;
 show_swing_drive_arm = true;
 show_swing_idle_arm = true;
+show_swing_idle_arm_insert_stand = true;
 show_camera_mount = false;
 show_led_ring_spacer = false;
 show_exit_insert = true;
@@ -158,6 +163,59 @@ card_bin_door_latch_groove_depth = 1.3;
 card_bin_door_latch_bump_length = 8;
 card_bin_door_latch_groove_clearance = 0.15;
 
+// An alternative to the card bin: a drawer that cards drop into loosely, slid out of the front of the machine to empty it.
+// It takes a bin's place on the front rail, at the same pitch, and runs back to the rear rail so it isn't cantilevered.
+// A ridge on a guide on each rail runs in a groove under its floor; the groove stops short of the front, so the front
+// guide's ridge stops it when it's pushed in.
+card_drawer_clearance = 0.5;
+card_drawer_wall = 1.6;
+// The open top of each side wall is thickened inwards to stiffen it, as the walls are thin; the band's lower edge is
+// chamfered so cards can't catch under it.
+card_drawer_rim_height = 10;
+card_drawer_rim_thickness = 1;
+// The window up the front starts at the floor and is much narrower than the card bin's, so cards are less likely to catch in it.
+card_drawer_window_radius = 3;
+// The drawer prints upright, so its handle is a pocket rather than the doors' ledge: a 45 degree shelf, which prints without
+// supports, rising out of the front wall to a lip that fingers dropped into the pocket pull on.
+card_drawer_handle_reach = 15;
+card_drawer_handle_depth = 15;
+// Cards land near the front; the floor slopes down to the back so they slide back and the drawer fills from the back.
+// 20 degrees only moved about half of them back, as cards that stop on other cards need about 22-24 degrees to slide again
+// (software/utils/simulation/drawer_drop.py). The wedge under it is solid, filled by the slicer's sparse infill, so it
+// prints upright without supports.
+card_drawer_floor_angle = 25;
+// A shallower floor for more capacity, though cards will mostly stay where they land.
+card_drawer_shallow_floor_angle = 7;
+// Floor over the groove at the floor's low (back) end.
+card_drawer_groove_cover = 3;
+// Clear of the rear rail's face.
+card_drawer_back_gap = 2;
+// Makes the drawer 250mm long with its handle, to fit a 256mm print bed.
+card_drawer_front_x = 28;
+// Under the slide's lip, its lowest point over the drawer (world z 271 at x -96), with about 13mm to spare.
+card_drawer_front_top = 258;
+// Behind this world x the top is roofed over and slopes straight down to the back wall, so the drawer passes under the card
+// mover while cards dropped into the open front slide back under the roof.
+card_drawer_slope_start_x = -110;
+// The roof passes through this world x-z, 5mm under the card mover's lowest point, the corner of its vertical bar
+// (world z 195 between x -161 and -141).
+card_drawer_slope_point = [-141, 190];
+// The drawer rests on both rails' tops. The guide is a block bolted to each rail's inner face, flush with its top, with a
+// pair of ridges into the drawer's grooves, the two blocks joined by a bar along the floor between the rails so the
+// ridges stay in line.
+card_drawer_guide_length = 15;
+// Narrow enough to stay clear of the frame posts and end crossbars whichever bin it's under.
+card_drawer_guide_width = 40;
+card_drawer_guide_bar_width = 12;
+// Clear of the drawer's underside, so the drawer only bears on the rails.
+card_drawer_guide_bar_gap = 1;
+card_drawer_ridge_width = 8;
+// Two ridges, near the guide's edges, so the drawer is held square rather than pivoting about a single ridge.
+card_drawer_ridge_spacing = 28;
+card_drawer_ridge_height = 4;
+card_drawer_ridge_chamfer = 2;
+card_drawer_back_chamfer = 2;
+
 base_plate_height = 10;
 base_plate_width = 160;//extrusion_short_depth + extrusion_long_width;
 base_plate_depth = extrusion_short_depth;
@@ -212,6 +270,8 @@ tbolt_shank_height = 45;
 // T-nut (10 x 6mm) already on it and the nut be passed through into the extrusion before it's turned to lock.
 extrusion_bolt_slot_width = 6.5;
 extrusion_bolt_slot_length = 11;
+// Square-cornered rather than round-ended, as the nut's corners would hit round ends.
+extrusion_bolt_slot_corner_radius = 0.5;
 
 card_mover_top_bar_height = 350 - 60;
 card_mover_bottom_bar_height = 290 - 60;
@@ -261,33 +321,117 @@ limit_switch_mount_hole_gap_height = 9;
 limit_switch_mount_hole_length = 10;
 limit_switch_mount_arm_height = limit_switch_mount_height - ((limit_switch_mount_height * 0.5) - (limit_switch_mount_hole_gap_height * 0.5));
 
-// The top-of-magazine switch is bolted straight onto a carrier on the card-side face of a tab on the scan plate's +y wall,
-// set back so the switch's face is at the hole's edge. A screw into a heat-set insert in the tab's top pulls the carrier
-// down against a spring to set the switch's height, then two clamp bolts through slots in the tab lock the carrier flat
-// against the tab's face.
+// The top-of-magazine sensor rides on a carrier on the card-side face of a tab on the scan plate's +y wall. A screw into a
+// heat-set insert in the tab's top pulls the carrier down against a spring to set the sensor's height, then two clamp
+// bolts through slots in the tab lock the carrier flat against the tab's face.
 limit_switch_tab_width = 24;
 limit_switch_tab_thickness = 8;
 limit_switch_tab_height = 20;
-// Switch bolt height above the wall top with the screw done right down, and how far loosening it lets the spring lift them.
-limit_switch_bolt_low = 2.9;
+// How far loosening the screw lets the spring lift the carrier.
 limit_switch_travel = 8;
 limit_switch_carrier_thickness = 4;
 // Sides that wrap round the tab's ends, so the carrier can only slide straight up and down.
 limit_switch_carrier_side_thickness = 3;
 limit_switch_carrier_side_clearance = 0.2;
-// Height of the carrier's lower edge above the wall top, which keeps it clear of the card stop along the wall.
+// Height of the carrier's lower edge above the wall top.
 limit_switch_carrier_bottom = 0.5;
 limit_switch_carrier_flange = 6;
 limit_switch_carrier_gap = 1;
-// The switch's M2 bolt heads ride in channels in the tab's face, with their nuts on the switch's card side.
-limit_switch_bolt_head_radius = (3.8 + 0.6) * 0.5;
-limit_switch_bolt_head_depth = 2;
-// M3 clamp bolts behind the switch body, above its bolts. Their nuts are covered by the switch once it's fitted, and
-// 12mm bolts end flush with the carrier's face, so they don't press on it.
+limit_switch_carrier_corner_radius = 2;
+// M3 clamp bolts, whose 12mm length ends flush with the carrier's face, so they don't press on it.
 limit_switch_clamp_spacing = 16;
 limit_switch_clamp_low = 7.5;
 limit_switch_clamp_nut_radius = (5.5 + 0.3) / sqrt(3);
 limit_switch_clamp_nut_depth = 2.6;
+// How far the carrier is raised from the bottom of its travel for the sensor to trip with the stack at the card stops,
+// leaving room to adjust it both ways.
+limit_switch_lift = 2;
+
+// The sensor is an optical endstop board (a slotted opto-interrupter), hung components-down from pads on the front of
+// the carrier, read by a feeler resting on the stack under its own weight: a lever switch's spring pushed one side of
+// the stack down hard enough to tilt the cards. The feeler pivots on an M2 bolt (head on the -x side, nyloc nut left
+// loose beyond the cheek) and a fin rising from its hub swings sideways through the sensor's slot, so the beam is cut
+// by the fin's edge, moving the fin's height over the tip's reach times as far as the stack. Only the feeler reaches
+// over the cards, so the rest stays out of the camera's view of them: the board lies just outside the hole's edge, with
+// the carrier and the tab set back behind it, and the pivot sits over a notch in the wall at the hole's edge, so it
+// can be low. The board, its holes (on its centreline) and the sensor body are measured; the slot's width and depth
+// are typical figures. The sensor sits along one long edge of the board and the header across its whole
+// width; the sensor's edge faces the cards, which puts the header between the sensor and the +x hole, hanging free in
+// front of the carrier so its plug can go on from below. The slot's offset is along the board from its middle,
+// towards its -x hole.
+limit_switch_opto_board_size = [35, 10, 1.6];
+limit_switch_opto_hole_spacing = 28;
+limit_switch_opto_slot_offset = -3;
+limit_switch_opto_body_size = [11, 5, 10];
+// From the board's edge to the sensor body.
+limit_switch_opto_body_inset = 0.5;
+// A JST XH socket, and how far its middle is from the +x hole.
+limit_switch_opto_header_size = [5.75, 10, 7];
+limit_switch_opto_header_offset = 6.8;
+limit_switch_opto_slot_width = 3.1;
+// From the slot's open end to its closed end near the board.
+limit_switch_opto_slot_depth = 7;
+// The sensor's middle across the slot, which puts the board's edge just outside the hole.
+limit_switch_opto_y = 3.3;
+limit_switch_opto_pad_thickness = 4;
+// Beyond the nuts under the board's ends, which the carrier is widened to.
+limit_switch_opto_pad_wall = 2;
+// Over the wall, with the hub's edge at the hole's.
+limit_switch_feeler_pivot_y = 2.2;
+limit_switch_feeler_reach = 6;
+// Pivot height above the tip: low, so the tip's sideways scrub as it swings is small.
+limit_switch_feeler_drop = 5;
+limit_switch_feeler_thickness = 3;
+limit_switch_feeler_hub_radius = 2.2;
+// Its back edge cuts the beam; it runs on past the front of the sensor, so tipped back it can't uncover the beam.
+limit_switch_feeler_fin_width = 4.5;
+// Flush with the feeler's -x face, so it prints without overhangs.
+limit_switch_feeler_fin_thickness = 1.2;
+// Puts the fin in the sensor's slot with the board's middle over the carrier's.
+limit_switch_feeler_width = 3.5;
+limit_switch_feeler_x = [limit_switch_opto_slot_offset - (limit_switch_feeler_fin_thickness * 0.5), limit_switch_opto_slot_offset - (limit_switch_feeler_fin_thickness * 0.5) + limit_switch_feeler_width];
+// How far below the trip point the tip hangs with no cards under it: less than y_load_approach_distance, so the stack
+// only reaches it while probing slowly.
+limit_switch_feeler_rest_drop = 1;
+// How far the feeler can tip back past upright before the hub's lug comes down onto a second stop on the cheek, below
+// the first: a little, as held exactly upright the fin didn't quite cut the beam, and tipped much further it passed out
+// of the back of it.
+limit_switch_feeler_lift_angle = 6;
+// Short enough to stay clear of the wall's notch floor with the carrier down, and its front clear of the fillet where
+// the lug's underside meets the hub.
+limit_switch_lift_stop_height = 1.8;
+limit_switch_lift_stop_front = limit_switch_feeler_hub_radius + 0.6;
+// A close running fit on the M2 bolt, so the hub can't rock enough to swing the fin into the sensor's sides.
+limit_switch_feeler_pivot_radius = 2.2 * 0.5;
+limit_switch_cheek_thickness = 2;
+// Room for the feeler to sit square on the pivot bolt without rubbing the cheek.
+limit_switch_cheek_gap = 0.5;
+// Room in the wall's notch beyond the pivot bolt's head and nut, for bigger ones than M2's.
+limit_switch_wall_notch_clearance = 6.25;
+// A cove left along the notch's floor at the hole's edge, joining the card stop to the plate there; low enough to clear
+// the bolt, the nut, the cheek and the feeler with the carrier down.
+limit_switch_wall_notch_cove_radius = 1;
+limit_switch_cheek_corner_radius = 1.5;
+limit_switch_cheek_fillet_radius = 2;
+limit_switch_cheek_top_rise = 4.5;
+// Along the carrier's underside, short of the tab behind it.
+limit_switch_cheek_brace_length = limit_switch_carrier_thickness - 0.5;
+// A lug off the back of the hub rises as the tip drops, onto a stop on the cheek.
+limit_switch_feeler_lug_length = 4.4;
+limit_switch_feeler_lug_thickness = 1.5;
+// A wedge: its front face, which clears the hub, its length back along its flat underside towards the carrier, ending
+// short of the cheek's fillets, and its height at the front, from which its top slopes down to the underside's back
+// end, so its root on the cheek is long.
+limit_switch_rest_stop_front = limit_switch_feeler_hub_radius + 0.2;
+limit_switch_rest_stop_size = [4, 3];
+// A clip on the carrier's top, behind the board, for the sensor's cable: its channel runs along x to the carrier's +x
+// end and opens towards the board, so the cable is pushed in from the front. Not on the +x end, which the swing arm passes.
+// The opening slopes down into the channel, so the cable's weight doesn't work it back out.
+limit_switch_wire_clip_radius = 4.5 * 0.5;
+limit_switch_wire_clip_wall = 1.5;
+limit_switch_wire_clip_slot = 1.5;
+limit_switch_wire_clip_slot_angle = 20;
+limit_switch_wire_clip_length = 7;
 
 card_mover_slide_height = 3;
 card_mover_slide_depth = 90;
@@ -385,6 +529,8 @@ belt_block_offset = 5;
 
 card_magazine_hole_scan_wall_size = 5;
 card_magazine_hole_scan_wall_height_size = 5;
+// How far above the scan plate's top the card stops hold the top of the stack.
+card_top_spacing = 0.16;
                 
 // Exit insert heights are relative to the top of the scan plate, which the top of the card stack sits just above.
 // Per side, so the insert drops into its pocket and the gate's tongue between the posts without binding.
@@ -545,6 +691,9 @@ swing_axle_clamp_radius = swing_axle_radius + exit_threaded_insert_depth + 0.5;
 swing_grub_screw_clearance_radius = 3.4 * 0.5;
 // Clamps only reach out to their full radius on the insert's side, so the axle clamp's underside stays clear of the plate at the lower stop.
 swing_clamp_boss_radius = exit_threaded_insert_radius + 2;
+// The idle arm's clamp runs out over the arm and is wider, as thinner walls spread when the insert went in and it didn't grip.
+// It points square out of the arm's side, so the arm doesn't cover the insert's hole.
+swing_idle_arm_clamp_boss_radius = swing_clamp_boss_radius + 1;
 swing_card_top = 0.16;
 
 swing_gear_module = 1;
@@ -614,6 +763,13 @@ swing_arm_park_clearance = 2;
 // 4mm shoulder bolt into a heat-set insert in the support, and one clamped to the nip roller's axle, which turns in both
 // rod supports. The shoulder's end sits down a counterbore, so the idler gets the same end play as the swing idler.
 nip_idler_shoulder_length = 8;
+nip_idler_bolt_head_radius = 8 * 0.5;
+// Looser than the swing idler's bore, as the shoulder bolt was too stiff to push through.
+nip_idler_bore_radius = swing_idler_bore_radius + 0.1;
+// The nip gear and idler stand off the support on a washer-like boss, as the nip gear's teeth rubbed on the support's base
+// fillet. The idler's shoulder bolt doesn't move, so its head sinks into the idler by the same amount. The drive gear has
+// one too, so it can be clamped in line with them by shimming its boss off the support.
+nip_gear_standoff = 1.4;
 nip_idler_boss_radius = exit_threaded_insert_radius + 2.5;
 nip_bearing_wall = 3;
 // The roller is clamped to its axle by its hub at one end. The other end's hub runs to the idle support, so the roller holds
@@ -895,6 +1051,22 @@ card_bin_door_y = [card_bin_thickness - card_bin_door_rebate, card_bin_depth - c
 card_bin_door_tongue_thickness = (card_bin_door_thickness * 0.5) - card_bin_door_clearance;
 card_bin_door_latch_u = [card_bin_door_top - card_bin_door_clearance - card_bin_door_latch_top_margin - card_bin_door_latch_length, card_bin_door_top - card_bin_door_clearance - card_bin_door_latch_top_margin];
 
+// The drawer is modelled from the back edge of the front rail's top, with y across the bin from the bin's edge, so the
+// drawer's x is world x. The guide is modelled from the rear rail's inner face, at the floor.
+card_drawer_position = [0, 0, extrusion_long_height];
+card_drawer_guide_position = [-extrusion_short_depth, 0, 0];
+card_drawer_back_x = card_drawer_guide_position[0] + card_drawer_back_gap;
+card_drawer_y = [card_drawer_clearance, card_bin_depth - card_drawer_clearance];
+card_drawer_mid_y = card_bin_depth * 0.5;
+card_drawer_ridge_y = [card_drawer_mid_y - (card_drawer_ridge_spacing * 0.5), card_drawer_mid_y + (card_drawer_ridge_spacing * 0.5)];
+// Against the rear rail, between this bin's guide block and the next bin's.
+card_drawer_guide_spacer_position = card_drawer_guide_position + [0, card_drawer_mid_y + (card_drawer_guide_width * 0.5), 0];
+card_drawer_groove_end_x = 0;
+card_drawer_groove_height = card_drawer_ridge_height + card_drawer_clearance;
+// The inside of the drawer, in its x-z: the floor rises from the back wall to the front wall.
+card_drawer_inner_x = [card_drawer_back_x + card_drawer_wall, card_drawer_front_x - card_drawer_wall];
+function card_drawer_floor_z(angle) = [card_drawer_groove_height + card_drawer_groove_cover, card_drawer_groove_height + card_drawer_groove_cover + ((card_drawer_inner_x[1] - card_drawer_inner_x[0]) * tan(angle))];
+
 card_magazine_hole_width = card_width + (card_magazine_tolerance * 2);
 card_magazine_hole_depth = card_depth + (card_magazine_tolerance * 2);
 
@@ -932,11 +1104,27 @@ scan_plate_position = base_plate_position + [0, 0, card_magazine_height];
 scan_plate_exit_offset = card_magazine_offset + [card_magazine_thickness + card_magazine_hole_width, card_magazine_depth * 0.5, base_plate_height];
 // Exit and swing arm parts are modelled from the exit wall, with x pointing out of the magazine.
 exit_position = scan_plate_position + scan_plate_exit_offset;
-// Moves the limit switch, and the gap in the card stop below its lever, clear of the magazine's indexing peg hole and of
-// the swing roller's hub on its way to park.
+// Moves the limit switch clear of the magazine's indexing peg hole and of the swing roller's hub on its way to park.
 limit_switch_x_shift = -16;
 limit_switch_tab_offset = [(base_plate_width * 0.55) + limit_switch_x_shift, (base_plate_depth * 0.5) + (card_magazine_hole_depth * 0.5), base_plate_height + card_magazine_hole_scan_wall_height_size];
-limit_switch_carrier_position = scan_plate_position + limit_switch_tab_offset;
+limit_switch_carrier_position = scan_plate_position + limit_switch_tab_offset + [0, 0, limit_switch_lift];
+// The sensor's and feeler's positions are in the carrier's frame: the tab's, with the carrier at the bottom of its travel.
+limit_switch_carrier_top = limit_switch_tab_height + limit_switch_carrier_gap + limit_switch_carrier_flange;
+limit_switch_trip_z = card_top_spacing - card_magazine_hole_scan_wall_height_size - limit_switch_lift;
+limit_switch_feeler_pivot = [limit_switch_feeler_pivot_y, limit_switch_trip_z + limit_switch_feeler_drop];
+limit_switch_feeler_tip_y = limit_switch_feeler_pivot_y - limit_switch_feeler_reach;
+limit_switch_feeler_rest_angle = asin(limit_switch_feeler_rest_drop / limit_switch_feeler_reach);
+limit_switch_opto_slot_x = limit_switch_feeler_x[0] + (limit_switch_feeler_fin_thickness * 0.5);
+limit_switch_opto_body_x = [limit_switch_opto_slot_x - (limit_switch_opto_body_size[0] * 0.5), limit_switch_opto_slot_x + (limit_switch_opto_body_size[0] * 0.5)];
+limit_switch_opto_board_x = limit_switch_opto_slot_x - limit_switch_opto_slot_offset;
+limit_switch_opto_hole_x = [limit_switch_opto_board_x - (limit_switch_opto_hole_spacing * 0.5), limit_switch_opto_board_x + (limit_switch_opto_hole_spacing * 0.5)];
+limit_switch_opto_board_y = [limit_switch_opto_y - (limit_switch_opto_body_size[1] * 0.5) - limit_switch_opto_body_inset, limit_switch_opto_y - (limit_switch_opto_body_size[1] * 0.5) - limit_switch_opto_body_inset + limit_switch_opto_board_size[1]];
+// From the hole's edge to the carrier's face, behind the board.
+limit_switch_setback = limit_switch_opto_board_y[1] + 0.5;
+limit_switch_opto_hole_y = (limit_switch_opto_board_y[0] + limit_switch_opto_board_y[1]) * 0.5;
+limit_switch_opto_header_x = [limit_switch_opto_hole_x[1] - limit_switch_opto_header_offset - (limit_switch_opto_header_size[0] * 0.5), limit_switch_opto_hole_x[1] - limit_switch_opto_header_offset + (limit_switch_opto_header_size[0] * 0.5)];
+// On the feeler's +x side, clear of the -x clamp bolt's nut pocket in the carrier's face.
+limit_switch_cheek_x = [limit_switch_feeler_x[1] + limit_switch_cheek_gap, limit_switch_feeler_x[1] + limit_switch_cheek_gap + limit_switch_cheek_thickness];
 card_bin_position = [-card_bin_offset, 0, extrusion_long_height];
 camera_mount_plate_width = base_plate_width * 0.45;
 // High enough that the swing roller passes under the LED ring on its way to park.
@@ -1053,7 +1241,8 @@ nip_bearing_center = nip_center - [0, swing_support_clearance_radius - swing_rod
 nip_bearing_boss_radius = swing_support_clearance_radius + nip_bearing_wall;
 nip_idler_center = swing_elbow(nip_center, swing_shaft, swing_gear_centre_distance, swing_gear_centre_distance);
 nip_idler_counterbore_depth = nip_idler_shoulder_length - swing_gear_thickness - (swing_idler_end_play * 2);
-nip_gear_y = [swing_idle_support_y[1] + swing_idler_end_play, swing_idle_support_y[1] + swing_idler_end_play + swing_gear_thickness];
+nip_gear_standoff_y = swing_idle_support_y[1] + swing_idler_end_play;
+nip_gear_y = [nip_gear_standoff_y + nip_gear_standoff, nip_gear_standoff_y + nip_gear_standoff + swing_gear_thickness];
 nip_hub_end_y = nip_gear_y[1] + swing_sun_hub_length;
 nip_clamp_start_y = nip_gear_y[1] + swing_sun_clamp_gap;
 // The drive gear's clamp sits beyond the nip gear's hub, as the two turn at different speeds and their clamps would meet.
@@ -1065,6 +1254,8 @@ nip_roller_hub_end_y = swing_idle_support_y[0] - swing_idler_end_play;
 nip_roller_neck_radius = nip_center[1] - exit_post_top - nip_roller_post_clearance;
 nip_roller_neck_end_y = exit_channel_half_width_at(nip_center[0] + swing_roller_hub_radius) + exit_insert_post_width + nip_roller_post_clearance;
 swing_roller_idle_hub_end_y = swing_idle_arm_y - swing_axle_clamp_length - swing_roller_end_play;
+swing_arm_link_angle = atan2(swing_shaft[1] - swing_roller_center[1], swing_shaft[0] - swing_roller_center[0]);
+swing_idle_arm_clamp_y = swing_idle_arm_y - swing_axle_clamp_length;
 
 function radiansToDegrees(x) = x * (180.0 / PI);
 function easeOutQuad(alpha) = 1 - (1 - alpha) * (1 - alpha);
@@ -1105,9 +1296,11 @@ module short_extrusion()
 // Like cylinder(h=height), but a slot for a bolt into an extrusion, elongated along the given axis.
 module extrusion_bolt_slot(height, along)
 {
-    hull() for (side = [-1, 1])
+    across = cross([0, 0, 1], along);
+    hull() for (side = [-1, 1], edge = [-1, 1])
     {
-        translate(along * side * (extrusion_bolt_slot_length - extrusion_bolt_slot_width) * 0.5) cylinder(r=extrusion_bolt_slot_width * 0.5, h=height, $fn=100);
+        translate((along * side * (extrusion_bolt_slot_length * 0.5 - extrusion_bolt_slot_corner_radius)) + (across * edge * (extrusion_bolt_slot_width * 0.5 - extrusion_bolt_slot_corner_radius)))
+            cylinder(r=extrusion_bolt_slot_corner_radius, h=height, $fn=100);
     }
 }
 
@@ -1117,6 +1310,8 @@ module recessed_bolt_hole(recess_amount = 3, slot_along = undef)
     translate([0, 0, -tbolt_nut_height - recess_amount + epsilon])
     {
         cylinder(h=tbolt_nut_height + recess_amount, r=tbolt_nut_radius, $fn=tbolt_nut_facets);
+        // The T-nut passes through the recess too.
+        if (!is_undef(slot_along)) extrusion_bolt_slot(tbolt_nut_height + recess_amount, slot_along);
         translate([0, 0, -tbolt_shank_height - epsilon])
         {
             if (is_undef(slot_along)) cylinder(h=tbolt_shank_height + (epsilon*2), r=tbolt_shank_radius, $fn=100);
@@ -1248,6 +1443,184 @@ module card_bin_back_ribs()
         }
         card_bin_flare_cut();
     }
+}
+
+// Drawer that cards drop into loosely, open at the top, in the drawer's frame (see card_drawer_position).
+module card_drawer(floor_angle)
+{
+    floor_z = card_drawer_floor_z(floor_angle);
+    front_top = card_drawer_front_top - card_drawer_position[2];
+    slope = (card_drawer_front_top - card_drawer_slope_point[1]) / (card_drawer_slope_start_x - card_drawer_slope_point[0]);
+    back_top = front_top - ((card_drawer_slope_start_x - card_drawer_back_x) * slope);
+    roof_drop = card_drawer_wall * sqrt(1 + (slope * slope));
+    inner_back_roof = front_top - ((card_drawer_slope_start_x - card_drawer_inner_x[0]) * slope) - roof_drop;
+    groove_half_width = (card_drawer_ridge_width * 0.5) + card_drawer_clearance;
+    handle_z = front_top - door_handle_inset;
+    handle_root_z = card_drawer_handle_root_z(handle_z);
+
+    difference()
+    {
+        union()
+        {
+            difference()
+            {
+                xz_extrude(card_drawer_y[0], card_drawer_y[1])
+                {
+                    polygon([
+                        [card_drawer_back_x + card_drawer_back_chamfer, 0],
+                        [card_drawer_front_x, 0],
+                        [card_drawer_front_x, front_top],
+                        [card_drawer_slope_start_x, front_top],
+                        [card_drawer_back_x, back_top],
+                        [card_drawer_back_x, card_drawer_back_chamfer]
+                    ]);
+                }
+                xz_extrude(card_drawer_y[0] + card_drawer_wall, card_drawer_y[1] - card_drawer_wall)
+                {
+                    polygon([
+                        [card_drawer_inner_x[0], floor_z[0]],
+                        [card_drawer_inner_x[1], floor_z[1]],
+                        [card_drawer_inner_x[1], front_top + epsilon],
+                        [card_drawer_slope_start_x, front_top + epsilon],
+                        [card_drawer_slope_start_x, front_top - roof_drop],
+                        [card_drawer_inner_x[0], inner_back_roof]
+                    ]);
+                }
+            }
+            card_drawer_both_sides() hull()
+            {
+                for (x = [card_drawer_slope_start_x, card_drawer_front_x]) card_drawer_rim_slice(x, front_top);
+            }
+        }
+        for (y = card_drawer_ridge_y)
+        {
+            translate([card_drawer_back_x - epsilon, y - groove_half_width, -epsilon])
+            {
+                cube([card_drawer_groove_end_x + card_drawer_clearance - card_drawer_back_x + epsilon, groove_half_width * 2, card_drawer_groove_height + epsilon]);
+            }
+        }
+        hull()
+        {
+            for (z = [floor_z[1] + card_drawer_window_radius, handle_root_z - door_window_handle_margin - card_drawer_window_radius])
+            {
+                translate([card_drawer_inner_x[1] - epsilon, card_drawer_mid_y, z]) rotate([0, 90, 0]) cylinder(r=card_drawer_window_radius, h=card_drawer_wall + (epsilon * 2), $fn=100);
+            }
+        }
+    }
+    translate([card_drawer_front_x, card_drawer_mid_y, 0]) card_drawer_handle(handle_z);
+}
+
+// Where the underside of the drawer's handle, whose top is at z, meets the front wall.
+function card_drawer_handle_root_z(z) = z - card_drawer_handle_depth - card_drawer_handle_reach - (door_handle_thickness * sqrt(2));
+
+// The drawer's handle, out from the front face at x = 0, with the top of its lip at z.
+module card_drawer_handle(z)
+{
+    root = card_drawer_handle_root_z(z);
+    shelf = door_handle_thickness * sqrt(2);
+    reach = card_drawer_handle_reach;
+    outer = reach + door_handle_thickness;
+    fillet = door_handle_fillet_radius;
+    xz_extrude(-door_handle_width * 0.5, door_handle_width * 0.5)
+    {
+        // Closing the profile together with a strip of the wall fillets the corners where they meet; the strip is then cut away.
+        intersection()
+        {
+            offset(r=-fillet, $fn=100) offset(r=fillet, $fn=100) union()
+            {
+                polygon([
+                    [-epsilon, root],
+                    [outer, root + outer],
+                    [outer, z],
+                    [reach, z],
+                    [reach, root + shelf + reach],
+                    [-epsilon, root + shelf]
+                ]);
+                translate([-card_drawer_wall, root - (fillet * 2)]) square([card_drawer_wall, z - root + (fillet * 2)]);
+            }
+            translate([-epsilon, root - (fillet * 2)]) square([outer + epsilon, z - root + (fillet * 2)]);
+        }
+    }
+}
+
+// A thin y-z slice of the rim band on the low-y side wall, at x, below the wall's top edge at z.
+module card_drawer_rim_slice(x, z)
+{
+    y = card_drawer_y[0] + card_drawer_wall;
+    bottom = z - card_drawer_rim_height;
+    translate([x, 0, 0]) rotate([90, 0, 90]) linear_extrude(0.01)
+    {
+        polygon([
+            [y - epsilon, z],
+            [y + card_drawer_rim_thickness, z],
+            [y + card_drawer_rim_thickness, bottom],
+            [y, bottom - card_drawer_rim_thickness],
+            [y - epsilon, bottom - card_drawer_rim_thickness]
+        ]);
+    }
+}
+
+// Repeats a feature modelled on the drawer's low-y side onto its high-y side.
+module card_drawer_both_sides()
+{
+    children();
+    translate([0, card_drawer_mid_y, 0]) mirror([0, 1, 0]) translate([0, -card_drawer_mid_y, 0]) children();
+}
+
+// Ridges along x that the drawer's grooves run on, chamfered at both ends to lead the grooves on.
+module card_drawer_ridge(x0, x1)
+{
+    for (y = card_drawer_ridge_y)
+    {
+        xz_extrude(y - (card_drawer_ridge_width * 0.5), y + (card_drawer_ridge_width * 0.5))
+        {
+            polygon([
+                [x0, -epsilon],
+                [x1, -epsilon],
+                [x1, card_drawer_ridge_height - card_drawer_ridge_chamfer],
+                [x1 - card_drawer_ridge_chamfer, card_drawer_ridge_height],
+                [x0 + card_drawer_ridge_chamfer, card_drawer_ridge_height],
+                [x0, card_drawer_ridge_height - card_drawer_ridge_chamfer]
+            ]);
+        }
+    }
+}
+
+// Fills the gap along a rail between one bin's guide block and the next, so the next guide can be bolted at the right
+// distance. Its top is below the drawers', so it can be left in place.
+module card_drawer_guide_spacer()
+{
+    cube([card_drawer_guide_length, card_bin_depth - card_drawer_guide_width, card_drawer_position[2] - card_drawer_guide_bar_gap]);
+}
+
+// Blocks bolted to both rails' inner faces, joined by a bar between the rails, whose ridges keep the drawer in line.
+module card_drawer_guide()
+{
+    card_drawer_guide_block();
+    translate([extrusion_short_depth, 0, 0]) mirror([1, 0, 0]) card_drawer_guide_block();
+    translate([card_drawer_guide_length - epsilon, card_drawer_mid_y - (card_drawer_guide_bar_width * 0.5), 0])
+    {
+        cube([extrusion_short_depth - (card_drawer_guide_length * 2) + (epsilon * 2), card_drawer_guide_bar_width, card_drawer_position[2] - card_drawer_guide_bar_gap]);
+    }
+}
+
+// Block bolted to the rail's inner face at x = 0, flush with its top, with the ridge on top.
+module card_drawer_guide_block()
+{
+    top = card_drawer_position[2];
+    y0 = card_drawer_mid_y - (card_drawer_guide_width * 0.5);
+    difference()
+    {
+        translate([0, y0, 0])
+        {
+            cube([card_drawer_guide_length, card_drawer_guide_width, top]);
+        }
+        for (y = [y0 + (card_drawer_guide_width * 0.2), y0 + (card_drawer_guide_width * 0.8)])
+        {
+            translate([card_drawer_guide_length, y, extrusion_long_height * 0.5]) rotate([0, 90, 0]) recessed_bolt_hole(recess_amount = 1, slot_along = [0, 1, 0]);
+        }
+    }
+    translate([0, 0, top]) card_drawer_ridge(0, card_drawer_guide_length - card_drawer_clearance);
 }
 
 // Tab to connect the magazine halfs together.
@@ -2565,7 +2938,6 @@ module scan_plate()
                         hole_height = card_magazine_hole_scan_wall_height_size;
                 
                         card_stop_size = 4.922;
-                        card_top_spacing = 0.16;
                         // Ends where the walls are notched for the roller hub, rather than overhanging the notch.
                         card_stop_length = card_magazine_hole_width + swing_roller_contact_x - (swing_wall_notch_length * 0.5);
 
@@ -2603,21 +2975,11 @@ module scan_plate()
                             }
                         }
 
-                        translate([card_magazine_hole_scan_wall_size, hole_depth + card_magazine_hole_scan_wall_size - card_stop_size, card_top_spacing])
+                        translate([card_magazine_hole_scan_wall_size, hole_depth + card_magazine_hole_scan_wall_size, card_top_spacing + (card_stop_size * 0.5)])
                         {
-                            difference()
+                            rotate([0, 90, 0])
                             {
-                                translate([0, card_stop_size, card_stop_size*0.5])
-                                {
-                                    rotate([0, 90, 0])
-                                    {
-                                        cylinder(r=card_stop_size*0.5, h=card_stop_length, $fn=100);
-                                    }
-                                }
-                                translate([(hole_width * 0.25) + limit_switch_x_shift, 0, 0])
-                                {
-                                    cube([hole_width*0.25, card_stop_size, card_stop_size]);
-                                }
+                                cylinder(r=card_stop_size*0.5, h=card_stop_length, $fn=100);
                             }
                         }
                     }
@@ -2631,7 +2993,11 @@ module scan_plate()
                 exit_insert_pocket();
                 swing_wall_notches();
             }
-            translate(limit_switch_tab_offset) limit_switch_screw_cut();
+            translate(limit_switch_tab_offset)
+            {
+                limit_switch_screw_cut();
+                limit_switch_wall_notch();
+            }
             translate(card_magazine_position - scan_plate_position) card_magazine_pad_pocket();
         }            
     }
@@ -2974,12 +3340,12 @@ module swing_pose(angle)
 }
 
 // A rod clamp: a grub screw in a heat-set insert, on the +z side where it can be reached from above.
-module swing_clamp_2d(center, radius, reach)
+module swing_clamp_2d(center, radius, reach, boss_radius = swing_clamp_boss_radius)
 {
     hull()
     {
         translate(center) circle(r=radius, $fn=100);
-        translate(center + [0, reach - swing_clamp_boss_radius]) circle(r=swing_clamp_boss_radius, $fn=100);
+        translate(center + [0, reach - boss_radius]) circle(r=boss_radius, $fn=100);
     }
 }
 
@@ -3135,8 +3501,10 @@ module nip_roller()
 }
 
 // A gear in the nip's plane, clamped to its rod by a hub on its outer side like the sun gear's.
-module nip_clamped_gear(center, phase, teeth, profile_shift, addendum, clamp_start_y, hub_end_y)
+module nip_clamped_gear(center, phase, teeth, profile_shift, addendum, clamp_start_y, hub_end_y, standoff = false)
 {
+    inner_y = standoff ? nip_gear_standoff_y : nip_gear_y[0];
+
     chamfer = swing_sun_clamp_radius - swing_hub_radius;
 
     union() difference()
@@ -3144,6 +3512,7 @@ module nip_clamped_gear(center, phase, teeth, profile_shift, addendum, clamp_sta
         union()
         {
             xz_extrude(nip_gear_y[0], nip_gear_y[1]) translate(center) rotate(phase) spur_gear_2d(teeth, profile_shift, addendum);
+            y_cylinder(center, swing_hub_neck_radius, inner_y, nip_gear_y[0] + epsilon, $fn=100);
             hull()
             {
                 y_cylinder(center, swing_hub_neck_radius, nip_gear_y[1], nip_gear_y[1] + epsilon, $fn=100);
@@ -3155,27 +3524,32 @@ module nip_clamped_gear(center, phase, teeth, profile_shift, addendum, clamp_sta
                 xz_extrude(clamp_start_y + chamfer, hub_end_y) swing_clamp_2d(center, swing_hub_radius, swing_sun_clamp_radius);
             }
         }
-        y_bore(center, swing_gear_bore_radius, nip_gear_y[0], hub_end_y, $fn=100);
+        y_bore(center, swing_gear_bore_radius, inner_y, hub_end_y, $fn=100);
         swing_clamp_cut(center, (clamp_start_y + chamfer + hub_end_y) * 0.5, swing_sun_clamp_radius);
     }
 }
 
 module nip_drive_gear()
 {
-    nip_clamped_gear(swing_shaft, 0, nip_drive_gear_teeth, nip_drive_gear_profile_shift, nip_drive_gear_addendum, nip_drive_clamp_start_y, nip_drive_hub_end_y);
+    nip_clamped_gear(swing_shaft, 0, nip_drive_gear_teeth, nip_drive_gear_profile_shift, nip_drive_gear_addendum, nip_drive_clamp_start_y, nip_drive_hub_end_y, standoff = true);
 }
 
 module nip_gear()
 {
-    nip_clamped_gear(nip_center, nip_gear_phase, nip_gear_teeth, nip_gear_profile_shift, nip_gear_addendum, nip_clamp_start_y, nip_hub_end_y);
+    nip_clamped_gear(nip_center, nip_gear_phase, nip_gear_teeth, nip_gear_profile_shift, nip_gear_addendum, nip_clamp_start_y, nip_hub_end_y, standoff = true);
 }
 
 module nip_idler_gear()
 {
     union() difference()
     {
-        xz_extrude(nip_gear_y[0], nip_gear_y[1]) translate(nip_idler_center) rotate(nip_idler_phase) spur_gear_2d(swing_gear_teeth);
-        y_bore(nip_idler_center, swing_idler_bore_radius, nip_gear_y[0], nip_gear_y[1], $fn=100);
+        union()
+        {
+            xz_extrude(nip_gear_y[0], nip_gear_y[1]) translate(nip_idler_center) rotate(nip_idler_phase) spur_gear_2d(swing_gear_teeth);
+            y_cylinder(nip_idler_center, swing_hub_neck_radius, nip_gear_standoff_y, nip_gear_y[0] + epsilon, $fn=100);
+        }
+        y_bore(nip_idler_center, nip_idler_bore_radius, nip_gear_standoff_y, nip_gear_y[1], $fn=100);
+        y_bore(nip_idler_center, nip_idler_bolt_head_radius + 0.5, nip_gear_y[1] - nip_gear_standoff, nip_gear_y[1], $fn=100);
     }
 }
 
@@ -3326,19 +3700,54 @@ module swing_drive_arm()
 // The axle clamp faces up when engaged so its grub screw can be reached from above.
 module swing_idle_arm()
 {
-    clamp_y = swing_idle_arm_y - swing_axle_clamp_length;
-    clamp_middle_y = swing_idle_arm_y - (swing_axle_clamp_length * 0.5);
+    clamp_y = swing_idle_arm_clamp_y;
+    clamp_middle_y = (clamp_y + swing_idle_arm_outer_y) * 0.5;
+
+    module clamp_pose()
+    {
+        translate([swing_roller_center[0], 0, swing_roller_center[1]]) rotate([0, -swing_arm_link_angle, 0]) translate([-swing_roller_center[0], 0, -swing_roller_center[1]]) children();
+    }
 
     union() difference()
     {
         union()
         {
             xz_extrude(swing_idle_arm_y, swing_idle_arm_outer_y) swing_link(swing_shaft, swing_hub_radius, swing_roller_center, swing_arm_end_radius);
-            xz_extrude(clamp_y, swing_idle_arm_y + epsilon) swing_clamp_2d(swing_roller_center, swing_arm_end_radius, swing_axle_clamp_radius);
+            clamp_pose() xz_extrude(clamp_y, swing_idle_arm_outer_y) swing_clamp_2d(swing_roller_center, swing_arm_end_radius, swing_axle_clamp_radius, swing_idle_arm_clamp_boss_radius);
         }
         y_bore(swing_shaft, swing_rod_clearance_radius, swing_idle_arm_y, swing_idle_arm_outer_y, $fn=100);
         y_bore(swing_roller_center, swing_axle_clearance_radius, clamp_y, swing_idle_arm_outer_y, $fn=100);
-        swing_clamp_cut(swing_roller_center, clamp_middle_y, swing_axle_clamp_radius);
+        clamp_pose() swing_clamp_cut(swing_roller_center, clamp_middle_y, swing_axle_clamp_radius);
+    }
+}
+
+// A cradle that holds the idle arm with its clamp's insert hole pointing straight up, for pressing the insert in. Modelled
+// in its working orientation: origin on the roller axle's centre line, x along the arm towards the shaft, z up the insert
+// hole, y as on the arm. The arm drops into a pocket down to its axle line.
+module swing_idle_arm_insert_stand()
+{
+    clearance = 0.3;
+    wall = 3;
+    floor_thickness = 3;
+    length = norm(swing_shaft - swing_roller_center);
+    bottom = -max(swing_arm_end_radius, swing_hub_radius) - clearance - floor_thickness;
+    x = [-swing_arm_end_radius - clearance - wall, length + swing_hub_radius + clearance + wall];
+    y = [swing_idle_arm_clamp_y - clearance - wall, swing_idle_arm_outer_y + clearance + wall];
+
+    module pocket(y0, y1)
+    {
+        xz_extrude(y0 - clearance, y1 + clearance) hull()
+        {
+            offset(r=clearance, $fn=100) children();
+            translate([0, -bottom]) offset(r=clearance, $fn=100) children();
+        }
+    }
+
+    union() difference()
+    {
+        translate([0, 0, bottom]) linear_extrude(-bottom) offset(r=wall, $fn=100) offset(delta=-wall) translate([x[0], y[0]]) square([x[1] - x[0], y[1] - y[0]]);
+        pocket(swing_idle_arm_y, swing_idle_arm_outer_y) swing_link([0, 0], swing_arm_end_radius, [length, 0], swing_hub_radius);
+        pocket(swing_idle_arm_clamp_y, swing_idle_arm_outer_y) swing_clamp_2d([0, 0], swing_arm_end_radius, swing_axle_clamp_radius, swing_idle_arm_clamp_boss_radius);
     }
 }
 
@@ -3684,7 +4093,7 @@ module limit_switch_tab()
     thickness = limit_switch_tab_thickness;
     height = limit_switch_tab_height;
 
-    translate([0, limit_switch_carrier_thickness, 0]) difference()
+    translate([0, limit_switch_setback + limit_switch_carrier_thickness, 0]) difference()
     {
         translate([-width * 0.5, 0, -card_magazine_hole_scan_wall_height_size]) cube([width, thickness, height + card_magazine_hole_scan_wall_height_size]);
         for (side = [-1, 1])
@@ -3696,63 +4105,333 @@ module limit_switch_tab()
                     translate([side * limit_switch_clamp_spacing * 0.5, -epsilon, z]) rotate([-90, 0, 0]) cylinder(r=exit_screw_clearance_radius, h=thickness + (epsilon * 2), $fn=100);
                 }
             }
-            hull()
-            {
-                for (z = [limit_switch_bolt_low, limit_switch_bolt_low + limit_switch_travel])
-                {
-                    translate([side * limit_switch_mount_hole_distance * 0.5, -epsilon, z]) rotate([-90, 0, 0]) cylinder(r=limit_switch_bolt_head_radius, h=limit_switch_bolt_head_depth + epsilon, $fn=100);
-                }
-            }
         }
         translate([0, thickness * 0.5, height - exit_threaded_insert_depth]) cylinder(r=exit_threaded_insert_radius, h=exit_threaded_insert_depth + epsilon, $fn=100);
     }
 }
 
-// Runs down through the tab, wall and scan plate below the insert, so the adjustment screw can be any length.
+// Runs down through the tab, wall and scan plate below the insert, so the adjustment screw can be longer than the tab;
+// it can't go past the plate's underside, where the magazine top's flare is.
 module limit_switch_screw_cut()
 {
     bottom = -card_magazine_hole_scan_wall_height_size - base_plate_height - epsilon;
-    translate([0, limit_switch_carrier_thickness + (limit_switch_tab_thickness * 0.5), bottom]) cylinder(r=exit_screw_clearance_radius, h=limit_switch_tab_height - bottom, $fn=100);
+    translate([0, limit_switch_setback + limit_switch_carrier_thickness + (limit_switch_tab_thickness * 0.5), bottom]) cylinder(r=exit_screw_clearance_radius, h=limit_switch_tab_height - bottom, $fn=100);
 }
 
-// Shown with the screw done right down; the spring sits in a pocket under the flange.
+// Modelled with the screw done right down (it's placed raised by limit_switch_lift); the spring sits in a pocket under
+// the flange.
 module limit_switch_carrier()
 {
     tab = limit_switch_tab_thickness;
     thickness = limit_switch_carrier_thickness;
     flange_z = limit_switch_tab_height + limit_switch_carrier_gap;
-    top = flange_z + limit_switch_carrier_flange;
+    top = limit_switch_carrier_top;
     bottom = limit_switch_carrier_bottom;
     side_x = (limit_switch_tab_width * 0.5) + limit_switch_carrier_side_clearance;
-    width = (side_x + limit_switch_carrier_side_thickness) * 2;
+    // The board sits centred on it, and it's wide enough to wall in the nuts under the board's ends, so the pads under
+    // them are part of one solid block.
+    nut_flat = limit_switch_clamp_nut_radius * cos(30);
+    width = max((side_x + limit_switch_carrier_side_thickness) * 2, limit_switch_opto_hole_spacing + ((nut_flat + limit_switch_opto_pad_wall) * 2));
+    ends = [-width * 0.5, width * 0.5];
+    // Out to the hole's edge, to wall in the nuts' front corners.
+    pad_y = 0;
+    pad_z = top - limit_switch_opto_pad_thickness;
+    back = limit_switch_setback + thickness + tab;
 
-    translate([0, thickness, 0]) union() difference()
+    difference()
     {
         union()
         {
-            translate([-width * 0.5, -thickness, bottom]) cube([width, thickness, top - bottom]);
-            translate([-width * 0.5, -thickness, flange_z]) cube([width, thickness + tab, limit_switch_carrier_flange]);
-            for (side = [-1, 1])
+            // Rounds the block's upright corners, seen from above.
+            intersection()
             {
-                translate([side < 0 ? -width * 0.5 : side_x, -epsilon, bottom]) cube([limit_switch_carrier_side_thickness, tab + epsilon, top - bottom]);
-            }
-        }
-        for (side = [-1, 1])
-        {
-            translate([side * limit_switch_mount_hole_distance * 0.5, epsilon, limit_switch_bolt_low]) rotate([90, 0, 0]) cylinder(r=limit_switch_mount_hole_radius, h=thickness + (epsilon * 2), $fn=100);
-            translate([side * limit_switch_clamp_spacing * 0.5, epsilon, limit_switch_clamp_low])
-            {
-                rotate([90, 0, 0])
+                translate([0, 0, bottom - epsilon]) linear_extrude(top - bottom + (epsilon * 2))
                 {
-                    cylinder(r=exit_screw_clearance_radius, h=thickness + (epsilon * 2), $fn=100);
-                    translate([0, 0, thickness - limit_switch_clamp_nut_depth + epsilon]) cylinder(r=limit_switch_clamp_nut_radius, h=limit_switch_clamp_nut_depth + epsilon, $fn=6);
+                    offset(r=limit_switch_carrier_corner_radius, $fn=100) offset(delta=-limit_switch_carrier_corner_radius) union()
+                    {
+                        translate([-width * 0.5, limit_switch_setback]) square([width, back - limit_switch_setback]);
+                        translate([ends[0], pad_y]) square([limit_switch_opto_body_x[0] - 0.5 - ends[0], limit_switch_setback - pad_y]);
+                        translate([limit_switch_opto_header_x[1] + 0.3, pad_y]) square([ends[1] - limit_switch_opto_header_x[1] - 0.3, limit_switch_setback - pad_y]);
+                    }
+                }
+                union()
+                {
+                    translate([0, limit_switch_setback + thickness, 0]) difference()
+                    {
+                        union()
+                        {
+                            translate([-width * 0.5, -thickness, bottom]) cube([width, thickness, top - bottom]);
+                            translate([-width * 0.5, -thickness, flange_z]) cube([width, thickness + tab, limit_switch_carrier_flange]);
+                            for (side = [-1, 1])
+                            {
+                                translate([side < 0 ? -width * 0.5 : side_x, -epsilon, bottom]) cube([(width * 0.5) - side_x, tab + epsilon, top - bottom]);
+                            }
+                        }
+                        for (side = [-1, 1])
+                        {
+                            translate([side * limit_switch_clamp_spacing * 0.5, epsilon, limit_switch_clamp_low])
+                            {
+                                rotate([90, 0, 0])
+                                {
+                                    cylinder(r=exit_screw_clearance_radius, h=thickness + (epsilon * 2), $fn=100);
+                                    translate([0, 0, thickness - limit_switch_clamp_nut_depth + epsilon]) cylinder(r=limit_switch_clamp_nut_radius, h=limit_switch_clamp_nut_depth + epsilon, $fn=6);
+                                }
+                            }
+                        }
+                        translate([0, tab * 0.5, flange_z - epsilon])
+                        {
+                            cylinder(r=exit_screw_clearance_radius, h=limit_switch_carrier_flange + (epsilon * 2), $fn=100);
+                            cylinder(r=exit_spring_radius, h=exit_spring_depth + epsilon, $fn=100);
+                        }
+                    }
+                    translate([ends[0], pad_y, pad_z]) cube([limit_switch_opto_body_x[0] - 0.5 - ends[0], limit_switch_setback + epsilon - pad_y, limit_switch_opto_pad_thickness]);
+                    translate([limit_switch_opto_header_x[1] + 0.3, pad_y, pad_z]) cube([ends[1] - limit_switch_opto_header_x[1] - 0.3, limit_switch_setback + epsilon - pad_y, limit_switch_opto_pad_thickness]);
+                    // Fillets under the pads, where they leave the carrier's face.
+                    for (pad = [[ends[0], limit_switch_opto_body_x[0] - 0.5], [limit_switch_opto_header_x[1] + 0.3, ends[1]]])
+                    {
+                        translate([pad[0], 0, 0]) rotate([90, 0, 90]) linear_extrude(pad[1] - pad[0]) difference()
+                        {
+                            translate([limit_switch_setback - limit_switch_carrier_corner_radius, pad_z - limit_switch_carrier_corner_radius]) square([limit_switch_carrier_corner_radius + epsilon, limit_switch_carrier_corner_radius + epsilon]);
+                            translate([limit_switch_setback - limit_switch_carrier_corner_radius, pad_z - limit_switch_carrier_corner_radius]) circle(r=limit_switch_carrier_corner_radius, $fn=100);
+                        }
+                    }
                 }
             }
+            limit_switch_cheek();
+            limit_switch_wire_clip(width * 0.5, (limit_switch_setback + back) * 0.5);
         }
-        translate([0, tab * 0.5, flange_z - epsilon])
+        for (x = limit_switch_opto_hole_x)
         {
-            cylinder(r=exit_screw_clearance_radius, h=limit_switch_carrier_flange + (epsilon * 2), $fn=100);
-            cylinder(r=exit_spring_radius, h=exit_spring_depth + epsilon, $fn=100);
+            translate([x, limit_switch_opto_hole_y, pad_z - epsilon])
+            {
+                cylinder(r=exit_screw_clearance_radius, h=limit_switch_opto_pad_thickness + (epsilon * 2), $fn=100);
+                // Flats towards the pads' ends, where the walls are thinnest.
+                rotate([0, 0, 30]) cylinder(r=limit_switch_clamp_nut_radius, h=limit_switch_clamp_nut_depth + epsilon, $fn=6);
+            }
+        }
+    }
+}
+
+module limit_switch_wire_clip(end_x, center_y)
+{
+    r = limit_switch_wire_clip_radius;
+    wall = limit_switch_wire_clip_wall;
+    top = limit_switch_carrier_top;
+    center = [center_y, top + r];
+    fillet = 1;
+
+    translate([end_x - limit_switch_wire_clip_length, 0, 0]) rotate([90, 0, 90]) linear_extrude(limit_switch_wire_clip_length) difference()
+    {
+        offset(r=-fillet, $fn=100) offset(r=fillet, $fn=100) union()
+        {
+            hull()
+            {
+                translate(center) circle(r=r + wall, $fn=100);
+                translate([center[0] - r - wall, top - epsilon]) square([(r + wall) * 2, epsilon]);
+            }
+            // The carrier's top, so the fillets blend into it.
+            translate([center[0] - r - wall - (fillet * 2), top - (fillet * 2)]) square([(r + wall + (fillet * 2)) * 2, fillet * 2]);
+        }
+        translate([0, top - (fillet * 2) - epsilon]) translate([-1000, 0]) square([2000, fillet * 2]);
+        translate(center) circle(r=r, $fn=100);
+        // On through the fillet's foot, so no sliver of it is left below the opening.
+        translate(center) rotate(180 + limit_switch_wire_clip_slot_angle) translate([0, -limit_switch_wire_clip_slot * 0.5]) square([r + wall + (fillet * 3), limit_switch_wire_clip_slot]);
+    }
+}
+
+// Holds the feeler's pivot bolt, the stop its hub's lug rises onto with no cards under the tip, and the one it comes
+// down onto if the tip's lifted past the trip point. It runs forward from
+// the carrier's face, over the wall's notch.
+module limit_switch_cheek()
+{
+    pivot = limit_switch_feeler_pivot;
+    half = limit_switch_feeler_lug_thickness * 0.5;
+    // Where the lug's top, tilted up at rest, crosses the stop's back edge.
+    stop_bottom = pivot[1] + (half / cos(limit_switch_feeler_rest_angle)) + (limit_switch_feeler_lug_length * tan(limit_switch_feeler_rest_angle));
+    x = limit_switch_cheek_x;
+    stop_front = pivot[0] + limit_switch_rest_stop_front;
+    stop_back = stop_front + limit_switch_rest_stop_size[0];
+    stop_top = stop_bottom + limit_switch_rest_stop_size[1];
+    // Where the lug's underside, tilted down with the tip lifted past the trip point, crosses the lower stop's back edge.
+    lift_top = pivot[1] - (half / cos(limit_switch_feeler_lift_angle)) - (limit_switch_feeler_lug_length * tan(limit_switch_feeler_lift_angle));
+    lift_bottom = lift_top - limit_switch_lift_stop_height;
+    lift_front = pivot[0] + limit_switch_lift_stop_front;
+    // Flush with the lower stop's underside.
+    bottom = lift_bottom;
+    top = limit_switch_clamp_low;
+    radius = limit_switch_cheek_corner_radius;
+    fillet = limit_switch_cheek_fillet_radius;
+    top_back = top + limit_switch_cheek_top_rise;
+
+    // Seen from the side, with the carrier's face and underside beside it so the cheek blends into them.
+    module profile()
+    {
+        offset(r=radius, $fn=100) offset(r=-radius, $fn=100) offset(r=-fillet, $fn=100) offset(r=fillet, $fn=100) union()
+        {
+            // Its top slopes up to the carrier's face, to stiffen it where it's held.
+            hull()
+            {
+                for (z = [bottom + radius, top - radius])
+                {
+                    translate([radius, z]) circle(r=radius, $fn=100);
+                }
+                translate([limit_switch_setback - 1, bottom]) square([1 + epsilon, top_back - bottom]);
+            }
+            // Braces the part hanging below the carrier against the carrier's underside.
+            polygon([[limit_switch_setback - epsilon, bottom], [limit_switch_setback - epsilon, limit_switch_carrier_bottom + epsilon], [limit_switch_setback + limit_switch_cheek_brace_length, limit_switch_carrier_bottom + epsilon]]);
+            translate([limit_switch_setback, limit_switch_carrier_bottom]) square([limit_switch_carrier_thickness, top_back + (fillet * 2) - limit_switch_carrier_bottom]);
+        }
+    }
+
+    difference()
+    {
+        union()
+        {
+            translate([x[0], 0, 0]) rotate([90, 0, 90]) linear_extrude(x[1] - x[0]) profile();
+            // Fillets where it meets the carrier's face and, below the carrier, its underside, on both sides, trimmed to
+            // its outline.
+            intersection()
+            {
+                union()
+                {
+                    translate([0, 0, limit_switch_carrier_bottom]) linear_extrude(top_back + fillet - limit_switch_carrier_bottom)
+                    {
+                        for (corner = [[x[0], -1], [x[1], 1]])
+                        {
+                            difference()
+                            {
+                                translate([corner[1] < 0 ? corner[0] - fillet : corner[0] - epsilon, limit_switch_setback - fillet]) square([fillet + epsilon, fillet + epsilon]);
+                                translate([corner[0] + (corner[1] * fillet), limit_switch_setback - fillet]) circle(r=fillet, $fn=100);
+                            }
+                        }
+                    }
+                    translate([0, limit_switch_setback + limit_switch_carrier_thickness, 0]) rotate([90, 0, 0]) linear_extrude(limit_switch_carrier_thickness)
+                    {
+                        for (corner = [[x[0], -1], [x[1], 1]])
+                        {
+                            difference()
+                            {
+                                translate([corner[1] < 0 ? corner[0] - fillet : corner[0] - epsilon, limit_switch_carrier_bottom - fillet]) square([fillet + epsilon, fillet + epsilon]);
+                                translate([corner[0] + (corner[1] * fillet), limit_switch_carrier_bottom - fillet]) circle(r=fillet, $fn=100);
+                            }
+                        }
+                    }
+                    // Swept round the carrier's bottom front edge, joining the two.
+                    for (side = [[x[0], -1], [x[1], 1]])
+                    {
+                        translate([side[0], limit_switch_setback, limit_switch_carrier_bottom]) mirror([side[1] < 0 ? 1 : 0, 0, 0])
+                        {
+                            multmatrix([[0, 0, 1, 0], [-1, 0, 0, 0], [0, -1, 0, 0], [0, 0, 0, 1]]) rotate_extrude(angle=90, $fn=100) difference()
+                            {
+                                translate([0, -epsilon]) square([fillet, fillet + epsilon]);
+                                translate([fillet, fillet]) circle(r=fillet, $fn=100);
+                            }
+                        }
+                    }
+                }
+                translate([x[0] - fillet - epsilon, 0, 0]) rotate([90, 0, 90]) linear_extrude(x[1] - x[0] + (fillet * 2) + (epsilon * 2)) profile();
+            }
+            // Stops above and below the lug, mirrored, for the tip at rest and lifted.
+            translate([limit_switch_feeler_x[0], 0, 0]) rotate([90, 0, 90]) linear_extrude(x[0] - limit_switch_feeler_x[0] + epsilon)
+            {
+                polygon([[stop_front, stop_bottom], [stop_back, stop_bottom], [stop_front, stop_top]]);
+                polygon([[lift_front, lift_top], [lift_front + limit_switch_rest_stop_size[0], lift_top], [lift_front, lift_bottom]]);
+            }
+        }
+        translate([x[0] - epsilon, pivot[0], pivot[1]]) rotate([0, 90, 0]) cylinder(r=limit_switch_feeler_pivot_radius, h=x[1] - x[0] + (epsilon * 2), $fn=100);
+    }
+}
+
+// Part of the scan plate's cuts: clears the wall at the hole's edge, down to the plate's top, around the feeler's hub,
+// the cheek and the pivot bolt's ends, and the card stop along it only where the feeler reaches over the stack.
+module limit_switch_wall_notch()
+{
+    x = [limit_switch_feeler_x[0] - 2 - limit_switch_wall_notch_clearance, limit_switch_cheek_x[1] + 2.4 + limit_switch_wall_notch_clearance];
+    stop_x = [limit_switch_feeler_x[0] - limit_switch_cheek_gap, limit_switch_feeler_x[1] + limit_switch_cheek_gap];
+    cove = limit_switch_wall_notch_cove_radius;
+    difference()
+    {
+        translate([x[0], -epsilon, -card_magazine_hole_scan_wall_height_size]) cube([x[1] - x[0], card_magazine_hole_scan_wall_size + (epsilon * 2), card_magazine_hole_scan_wall_height_size + epsilon]);
+        translate([x[0] - epsilon, 0, 0]) rotate([90, 0, 90]) linear_extrude(x[1] - x[0] + (epsilon * 2)) difference()
+        {
+            translate([-epsilon * 2, -card_magazine_hole_scan_wall_height_size - epsilon]) square([cove + (epsilon * 2), cove + epsilon]);
+            translate([cove, -card_magazine_hole_scan_wall_height_size + cove]) circle(r=cove, $fn=100);
+        }
+    }
+    translate([stop_x[0], -card_magazine_hole_scan_wall_size, -card_magazine_hole_scan_wall_height_size]) cube([stop_x[1] - stop_x[0], card_magazine_hole_scan_wall_size, card_magazine_hole_scan_wall_height_size + epsilon]);
+}
+
+// Shown at the trip point, with the stack's top at the card stops.
+module limit_switch_feeler()
+{
+    pivot = limit_switch_feeler_pivot;
+    tip_y = limit_switch_feeler_tip_y;
+    half = limit_switch_feeler_thickness * 0.5;
+    fin_y = [limit_switch_opto_y - limit_switch_feeler_fin_width, limit_switch_opto_y];
+    // The fin is thinned only within the sensor's slot.
+    thin_z = limit_switch_carrier_top - limit_switch_opto_body_size[2] - 0.7;
+    // Up to just short of the slot's closed end, so it cuts the beam wherever in the slot that is.
+    fin_top = limit_switch_carrier_top - limit_switch_opto_body_size[2] + limit_switch_opto_slot_depth - 0.5;
+    length = limit_switch_feeler_x[1] - limit_switch_feeler_x[0];
+    tip_round = length * 0.5;
+
+    difference()
+    {
+        translate([limit_switch_feeler_x[0], 0, 0]) rotate([90, 0, 90]) linear_extrude(length)
+        {
+            difference()
+            {
+                offset(r=-1, $fn=100) offset(r=1, $fn=100) union()
+                {
+                    translate(pivot) circle(r=limit_switch_feeler_hub_radius, $fn=100);
+                    translate([tip_y, pivot[1] - half]) square([pivot[0] - tip_y, limit_switch_feeler_thickness]);
+                    translate([tip_y - half, limit_switch_trip_z + half]) square([limit_switch_feeler_thickness, pivot[1] - limit_switch_trip_z - half]);
+                    translate([tip_y, limit_switch_trip_z + half]) circle(r=half, $fn=100);
+                    translate([fin_y[0], pivot[1]]) square([limit_switch_feeler_fin_width, fin_top - pivot[1]]);
+                    translate([pivot[0], pivot[1] - (limit_switch_feeler_lug_thickness * 0.5)]) square([limit_switch_feeler_lug_length, limit_switch_feeler_lug_thickness]);
+                }
+                translate(pivot) circle(r=limit_switch_feeler_pivot_radius, $fn=100);
+            }
+        }
+        translate([limit_switch_feeler_x[0] + limit_switch_feeler_fin_thickness, fin_y[0] - epsilon, thin_z]) cube([length, limit_switch_feeler_fin_width + (epsilon * 2), fin_top - thin_z + epsilon]);
+        // Rounds the tip along the card's travel too, so no edge drags across the cards as they're fed out under it.
+        translate([0, tip_y + half + epsilon, 0]) rotate([90, 0, 0]) linear_extrude(limit_switch_feeler_thickness + (epsilon * 2)) difference()
+        {
+            translate([limit_switch_feeler_x[0] - epsilon, limit_switch_trip_z - epsilon]) square([length + (epsilon * 2), tip_round + epsilon]);
+            translate([limit_switch_feeler_x[0] + tip_round, limit_switch_trip_z + tip_round]) circle(r=tip_round, $fn=100);
+        }
+    }
+}
+
+module limit_switch_externals()
+{
+    board = limit_switch_opto_board_size;
+    body = limit_switch_opto_body_size;
+    top = limit_switch_carrier_top;
+    pivot = limit_switch_feeler_pivot;
+
+    color("blue")
+    {
+        difference()
+        {
+            translate([limit_switch_opto_board_x - (board[0] * 0.5), limit_switch_opto_board_y[0], top]) cube(board);
+            for (x = limit_switch_opto_hole_x)
+            {
+                translate([x, limit_switch_opto_hole_y, top - epsilon]) cylinder(r=1.6, h=board[2] + (epsilon * 2), $fn=100);
+            }
+        }
+        difference()
+        {
+            translate([limit_switch_opto_body_x[0], limit_switch_opto_y - (body[1] * 0.5), top - body[2]]) cube(body);
+            translate([limit_switch_opto_slot_x - (limit_switch_opto_slot_width * 0.5), limit_switch_opto_y - body[1], top - body[2] - epsilon]) cube([limit_switch_opto_slot_width, body[1] * 2, limit_switch_opto_slot_depth + epsilon]);
+        }
+        translate([limit_switch_opto_header_x[0], limit_switch_opto_board_y[0], top - limit_switch_opto_header_size[2]]) cube(limit_switch_opto_header_size);
+        // M2 pivot bolt and its nyloc nut.
+        translate([limit_switch_feeler_x[0], pivot[0], pivot[1]]) rotate([0, 90, 0])
+        {
+            translate([0, 0, -2]) cylinder(r=1.9, h=2, $fn=100);
+            cylinder(r=1, h=limit_switch_cheek_x[1] - limit_switch_feeler_x[0] + 2.4, $fn=100);
+            translate([0, 0, limit_switch_cheek_x[1] - limit_switch_feeler_x[0]]) cylinder(r=2.2, h=2.4, $fn=6);
         }
     }
 }
@@ -5161,6 +5840,22 @@ if (show_card_bin_door)
         place(card_bin_position + [0, i * card_bin_depth, 0] + card_bin_door_origin, card_bin_door_rotation) color("goldenrod") card_bin_door();
     }
 }
+if (show_card_drawer)
+{
+    place(card_drawer_position) color("sandybrown") card_drawer(card_drawer_floor_angle);
+}
+if (show_card_drawer_shallow)
+{
+    place(card_drawer_position) color("salmon") card_drawer(card_drawer_shallow_floor_angle);
+}
+if (show_card_drawer_guide)
+{
+    place(card_drawer_guide_position) color("darkgoldenrod") card_drawer_guide();
+}
+if (show_card_drawer_guide_spacer)
+{
+    place(card_drawer_guide_spacer_position) color("olivedrab") card_drawer_guide_spacer();
+}
 if (show_gantry)
 {
     gantry();
@@ -5273,11 +5968,12 @@ if (show_card_mover_plate_spindle)
 }
 if (show_card_mover)
 {
-    place(card_mover_position) color("crimson") card_mover();
-}
-if (show_card_mover_slide)
-{
-    place(card_mover_slide_position) color("salmon") card_mover_slide();
+    // The slide is printed as part of the card mover, so it's placed relative to the mover to stay attached when exported.
+    place(card_mover_position) color("crimson") union()
+    {
+        card_mover();
+        translate(card_mover_slide_position - card_mover_position) card_mover_slide();
+    }
 }
 if (show_beam_sensor_fit_test)
 {
@@ -5291,6 +5987,10 @@ if (show_limit_switch_mount)
 if (show_limit_switch_carrier)
 {
     place(limit_switch_carrier_position) color("orchid") limit_switch_carrier();
+}
+if (show_limit_switch_feeler)
+{
+    place(limit_switch_carrier_position) color("deeppink") limit_switch_feeler();
 }
 if (show_limit_switch_mount_small)
 {
@@ -5353,6 +6053,10 @@ if (show_swing_idle_arm)
 {
     place(exit_position) swing_pose(swing_arm_angle) color("orangered") swing_idle_arm();
 }
+if (show_swing_idle_arm_insert_stand)
+{
+    place(exit_position + [swing_roller_center[0], 0, swing_roller_center[1]], [0, -swing_arm_link_angle, 0]) color("lightcoral") swing_idle_arm_insert_stand();
+}
 if (show_camera_view)
 {
     place(camera_lens_position) color("yellow", 0.3) camera_view();
@@ -5363,4 +6067,5 @@ if (show_externals)
     card_mover_plate_externals();
     place(exit_position) swing_externals();
     place(camera_mount_position) camera_mount_externals();
+    place(limit_switch_carrier_position) limit_switch_externals();
 }

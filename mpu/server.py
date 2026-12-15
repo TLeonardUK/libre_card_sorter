@@ -8,6 +8,7 @@
 #    send_serial        [args]                 Sends a gcode command to grbl.
 #    capture_webcam                            Captures a webcam image.
 #    set_webcam_crop    left right top bottom
+#    batch\n[messages]                         Runs several of the messages above, one per line, in order.
 #
 # The messages sent are:
 #    
@@ -21,12 +22,11 @@
 # Figure out best properties of v4l2-ctl -d /dev/video0 --all
 
 import asyncio
+import collections
 import cv2
 from websockets.sync.server import serve
-from PIL import Image
 import threading
 import time
-import io
 import pybase64
 import serial
 
@@ -36,6 +36,12 @@ serial_baud_rate = 250000
 serial_instance = None
 serial_send_queue = []
 serial_send_mutex = threading.Lock()
+
+# Messages waiting to run, as (websocket, message). They're held here rather than sent on to Marlin, as Marlin runs
+# whatever reaches its own queue even after an M410, so only one line is ever sent to it before it's acknowledged.
+command_queue = collections.deque()
+command_condition = threading.Condition()
+serial_oks_pending = 0
 
 server_thread = None
 server_instance = None
@@ -101,7 +107,11 @@ def broadcast(msg):
 
     with client_connections_lock:
         for websocket in client_connections:
-            websocket.send(msg)
+            # A client can close before its handler removes it; failing here would end the serial loop that calls this.
+            try:
+                websocket.send(msg)
+            except Exception:
+                pass
 
 def open_camera():
     global camera
@@ -145,14 +155,12 @@ def close_camera():
     video_capture = None
     camera = None
 
-def send_image(websocket, image):
+def send_image(websocket, frame):
     print("Saving as jpeg ...")
-    buffer = io.BytesIO()
-    image.save(buffer, format="JPEG", quality=90)
+    ok, jpeg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 90])
 
     print("Base64 Encoding ...")
-    jpeg_bytes = buffer.getvalue()
-    jpeg_base64 = pybase64.b64encode(jpeg_bytes).decode("ascii")
+    jpeg_base64 = pybase64.b64encode(jpeg.tobytes()).decode("ascii")
 
     print(f"Image is {len(jpeg_base64)} bytes, sending...")
     websocket.send(f"webcam_data {jpeg_base64}")
@@ -163,9 +171,7 @@ def parse_message(websocket, cmd, cmd_args):
     global video_capture
     global settings
 
-    if (cmd == "send_serial"):
-        serial_send(' '.join(cmd_args))
-    elif (cmd == "capture_webcam"):
+    if (cmd == "capture_webcam"):
         print("Capturing webcam image ...")
 
         frame = video_capture.read() if video_capture else None
@@ -174,17 +180,16 @@ def parse_message(websocket, cmd, cmd_args):
             websocket.send("webcam_capture_failed")
             return
 
-        print("Converting to RGB ...")
-        frame = frame[:, :, ::-1] # BGR -> RGB
-        image = Image.fromarray(frame)
+        # OpenCV rather than PIL, as on the CB1 it crops, resizes and encodes a frame in a fifth of the time.
         print("Cropping ...")
-        image = image.crop(( image.width * settings.webcam_crop_left, image.height * settings.webcam_crop_top, image.width * settings.webcam_crop_right, image.height * settings.webcam_crop_bottom ))
+        height, width = frame.shape[:2]
+        frame = frame[int(height * settings.webcam_crop_top):int(height * settings.webcam_crop_bottom), int(width * settings.webcam_crop_left):int(width * settings.webcam_crop_right)]
 
         if (settings.webcam_resize_width > 0 and settings.webcam_resize_height > 0):
-            image = image.resize((settings.webcam_resize_width, settings.webcam_resize_height), Image.Resampling.LANCZOS)
             print("Resizing ...")
+            frame = cv2.resize(frame, (settings.webcam_resize_width, settings.webcam_resize_height), interpolation=cv2.INTER_AREA)
 
-        send_image(websocket, image)
+        send_image(websocket, frame)
     elif (cmd == "set_setting"):
         if (len(cmd_args) == 2):
             name = cmd_args[0]
@@ -231,20 +236,67 @@ def client_loop(websocket):
     global client_connections
     global client_connections_lock
 
-    print(f"Client connected: {websocket.remote_address[0]}:{websocket.remote_address[1]}")
+    # Kept, as the address can't be read once the socket has closed.
+    address = f"{websocket.remote_address[0]}:{websocket.remote_address[1]}"
+    print(f"Client connected: {address}")
     with client_connections_lock:
         client_connections.append(websocket)
 
     try:
         for message in websocket:
-            cmd_split = message.split(" ")
-            if (len(cmd_split) > 0):
-                cmd = cmd_split[0]
-                parse_message(websocket, cmd, cmd_split[1:])
+            if (message.startswith("send_serial M410")):
+                emergency_stop()
+            elif (message.startswith("batch\n")):
+                queue_messages(websocket, message.split("\n")[1:])
+            else:
+                queue_messages(websocket, [message])
     finally:
+        with command_condition:
+            for item in list(command_queue):
+                if (item[0] == websocket):
+                    command_queue.remove(item)
         with client_connections_lock:
             client_connections.remove(websocket)
-        print(f"Client disconnected: {websocket.remote_address[0]}:{websocket.remote_address[1]}")
+        print(f"Client disconnected: {address}")
+
+def queue_messages(websocket, messages):
+    with command_condition:
+        for message in messages:
+            command_queue.append((websocket, message))
+        command_condition.notify_all()
+
+# Marlin's emergency parser halts movement as soon as the M410 arrives. Messages still waiting are dropped, each
+# acknowledged so the client can account for everything it sent.
+def emergency_stop():
+    global serial_oks_pending
+    with command_condition:
+        dropped = list(command_queue)
+        command_queue.clear()
+        serial_oks_pending += 1
+        serial_send("M410")
+    for websocket, message in dropped:
+        try:
+            websocket.send("ok")
+        except Exception:
+            pass
+
+# Runs queued messages in order, sending each gcode line once every earlier one has been acknowledged, so other
+# messages (e.g. a capture after lighting the LEDs) still follow the moves before them.
+def command_runner():
+    global serial_oks_pending
+    while (True):
+        with command_condition:
+            command_condition.wait_for(lambda: len(command_queue) > 0 and serial_oks_pending == 0)
+            websocket, message = command_queue.popleft()
+            cmd_split = message.split(" ")
+            if (cmd_split[0] == "send_serial"):
+                serial_oks_pending += 1
+                serial_send(' '.join(cmd_split[1:]))
+                continue
+        try:
+            parse_message(websocket, cmd_split[0], cmd_split[1:])
+        except Exception as e:
+            print(f"Failed to run {message}: {e}")
 
 def serial_send(line):
     global serial_send_mutex
@@ -254,7 +306,19 @@ def serial_send(line):
         serial_send_queue.append(line)
 
 def serial_recv(line):
+    global serial_oks_pending
     print(f"< {line}")
+    stripped = line.strip()
+    if (stripped == "ok" or stripped.startswith("Error:")):
+        with command_condition:
+            if (stripped == "ok"):
+                serial_oks_pending = max(0, serial_oks_pending - 1)
+            else:
+                # The client stops on an error, so nothing more it asked for should run. Marlin may not acknowledge the
+                # line that failed, which would otherwise hold up everything sent after reconnecting.
+                command_queue.clear()
+                serial_oks_pending = 0
+            command_condition.notify_all()
     broadcast(f"recv_serial {line}")
 
 def serve_main():
@@ -273,6 +337,8 @@ if __name__ == "__main__":
     # Setup serial
     print("Setting up serial ...")
     serial_instance = serial.Serial(serial_id, serial_baud_rate, timeout=0)
+
+    threading.Thread(target=command_runner, daemon=True).start()
 
     # Run the websocket server
     print("Setting up server ...")

@@ -9,6 +9,7 @@ from Sorting.CardSorting import CardSorter, CardSorterState, CardSorterNotIdleEx
 from Sorting.CardIdentification import CardIdentifier, CardIdentity, CardSource, get_card_image_path
 from Workflow.Workflows import Workflow, WorkflowBin, WorkflowCardArchetype, WorkflowCardArchetypeRule, WorkflowCardArchetypeRuleOperator, WorkflowMatchBehaviour, WorkflowExecutionState
 from Workflow.WorkflowExecution import CardList, WorkflowExecutor, WorkflowExecutorRunState, WorkflowExecutorInvalidStateException
+from Workflow.SortingStats import SortingStats, CYCLE_PHASES, cards_per_minute
 from Settings import Settings
 from Sorting.CardSchema import CardBoolean, CardFieldName, CardRarity
 
@@ -16,11 +17,11 @@ from CardSources.MtgCardSource import MtgCardSource
 
 from Windows.SettingsWindow import SettingsWindow
 
-from Utils.QtWidgets import QtAspectRatioLabel, QtPropertyGrid, QtRectangleOverlayLabel
+from Utils.QtWidgets import QtAspectRatioLabel, QtLineGraph, QtPropertyGrid, QtRectangleOverlayLabel
 
 from PIL import Image, ImageQt
 
-from PyQt6.QtCore import QSize, Qt, QTimer, QUrl
+from PyQt6.QtCore import QSize, Qt, QTimer, QUrl, QRectF
 from PyQt6 import QtCore
 from PyQt6.QtGui import (
     QAction, 
@@ -87,6 +88,51 @@ class ProjectListRuleWidgetItem(QTreeWidgetItem):
         self.archetype = None
         self.rule = None
 
+# Sorts by each column's value rather than its text, so quantities, prices and bins sort as numbers and rarities by
+# rarity, with the card's name breaking ties.
+RARITY_ORDER = list(CardRarity)
+
+class CardListWidgetItem(QTreeWidgetItem):
+    def __init__(self):
+        super().__init__()
+        self.sort_keys = [None] * 6
+
+    def __lt__(self, other):
+        column = self.treeWidget().sortColumn()
+        return (self.sort_keys[column], self.sort_keys[0]) < (other.sort_keys[column], other.sort_keys[0])
+
+# The executor's run states whose time is shown on the stats tab, and their names there. Others (stopped, completed or
+# failed) aren't part of the run.
+STATS_RUN_STATES = {
+    "RUNNING": "Running",
+    "PAUSED": "Paused",
+    "CARD_STUCK": "Waiting on Stuck Card",
+    "BIN_FULL": "Waiting on Full Bin",
+}
+
+def format_duration(seconds):
+    minutes, seconds = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02}:{seconds:02}"
+
+def format_bytes(byte_count):
+    for unit in ["B", "KB", "MB"]:
+        if (byte_count < 1024):
+            return f"{byte_count:.0f} {unit}" if unit == "B" else f"{byte_count:.1f} {unit}"
+        byte_count /= 1024
+    return f"{byte_count:.1f} GB"
+
+# How each kind of stat's number is shown on the stats graph.
+STATS_KIND_FORMATS = {
+    "count": lambda value: f"{value:.0f}",
+    "rate": lambda value: f"{value:.1f}",
+    "percent": lambda value: f"{value:.0f}%",
+    "seconds": lambda value: f"{value:.1f}s",
+    "duration": format_duration,
+    "bytes": format_bytes,
+    "money": lambda value: f"${value:.2f}",
+}
+
 class MainWindow(QMainWindow):
 
     def __init__(self):
@@ -98,10 +144,16 @@ class MainWindow(QMainWindow):
         self.settings.save()
 
         self.card_sorter = CardSorter(self.settings)
-        self.card_identifier = CardIdentifier(self.settings)
+        self.sorting_stats = SortingStats()
+        self.card_identifier = CardIdentifier(self.settings, self.sorting_stats)
         self.workflow_executor = None
         self.workflow = None
         self.card_list = CardList()
+        self.stats_items = {}
+        # Stat name -> (text, number, kind), where kind says how the number is shown on the graph.
+        self.stats_values = {}
+        self.stats_widget_revision = None
+        self.stats_update_time = 0.0
         for saved_entry in self.settings.saved_card_list:
             identity = CardIdentity()
             identity.info = saved_entry[0]
@@ -153,6 +205,7 @@ class MainWindow(QMainWindow):
         self.__need_to_apply_webcam_settings = False
         self.__is_live_preview = False
         self.__queued_device_operations = []
+        self.__is_lower_stack_pending = False
 
         self.device_properties = {
             "X":            ("0.000", [ ("-", self.__jog_neg_x_axis_clicked), ("+", self.__jog_x_axis_clicked), ("Home", self.__home_x_axis_clicked) ]),
@@ -348,6 +401,12 @@ class MainWindow(QMainWindow):
         self.resume_button.triggered.connect(self.__resume_clicked)
         self.tool_bar.addAction(self.resume_button)
 
+        self.lower_stack_button = QAction("Load Cards")
+        self.lower_stack_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ArrowDown))
+        self.lower_stack_button.setStatusTip("Pause the workflow and lower the card stack so cards can be loaded into the magazine")
+        self.lower_stack_button.triggered.connect(self.__lower_stack_clicked)
+        self.tool_bar.addAction(self.lower_stack_button)
+
         tool_bar_spacer = QWidget()
         tool_bar_spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.tool_bar.addWidget(tool_bar_spacer)
@@ -418,6 +477,10 @@ class MainWindow(QMainWindow):
         self.card_list_tree_widget.setColumnWidth(3, 75)
         self.card_list_tree_widget.setColumnWidth(4, 75)
         self.card_list_tree_widget.setColumnWidth(5, 50)
+        # Listed in the order cards were sorted until a header is clicked.
+        self.card_list_tree_widget.header().setSortIndicatorClearable(True)
+        self.card_list_tree_widget.header().setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
+        self.card_list_tree_widget.setSortingEnabled(True)
 
         self.export_csv_button = QPushButton("Export CSV")
         self.export_csv_button.clicked.connect(self.__export_csv_clicked)
@@ -709,7 +772,7 @@ class MainWindow(QMainWindow):
 
         self.crop_preview = QtRectangleOverlayLabel(self)
         self.crop_preview.setScaledContents(True)
-        self.crop_preview.set_rectangle_bounds(self.settings.webcam_crop_left, self.settings.webcam_crop_top, (self.settings.webcam_crop_right - self.settings.webcam_crop_left), (self.settings.webcam_crop_bottom - self.settings.webcam_crop_top))
+        self.__update_preview_rectangles()
         self.crop_preview.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding) 
         self.crop_preview.setAutoFillBackground(True)
         self.crop_preview.setText("")
@@ -726,11 +789,12 @@ class MainWindow(QMainWindow):
         self.live_preview_button.clicked.connect(self.__live_preview_clicked)
         live_preview_layout.addWidget(self.live_preview_button, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom)
 
-        crop_settings_bar = QWidget()
-        crop_settings_bar.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum) 
-        crop_settings_layout = QHBoxLayout(crop_settings_bar)
-        crop_settings_layout.setContentsMargins(0, 0, 0, 0)
-        self.device_crop_layout.addWidget( crop_settings_bar )
+        # One grid for every row, so the input boxes line up in columns.
+        camera_settings_grid = QWidget()
+        camera_settings_grid.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum) 
+        camera_settings_layout = QGridLayout(camera_settings_grid)
+        camera_settings_layout.setContentsMargins(0, 0, 0, 0)
+        self.device_crop_layout.addWidget( camera_settings_grid )
         
         float_validator = QDoubleValidator()
         #floatValidator.setRange(0, 1.0)
@@ -741,102 +805,149 @@ class MainWindow(QMainWindow):
         float10000_validator = QDoubleValidator()
         float10000_validator.setRange(0, 10000)
                 
-        # Crop Left 
         label = QLabel(self)
-        label.setText("Left")
-        crop_settings_layout.addWidget(label)        
+        label.setText("Crop Left")
+        camera_settings_layout.addWidget(label, 0, 0)        
         
         self.left_crop_line_edit = QLineEdit()
         self.left_crop_line_edit.setMaxLength(6)
         self.left_crop_line_edit.setText(str(self.settings.webcam_crop_left))
         self.left_crop_line_edit.setValidator(float_validator)
         self.left_crop_line_edit.textChanged.connect(self.__camera_crop_changed)
-        crop_settings_layout.addWidget(self.left_crop_line_edit)
+        camera_settings_layout.addWidget(self.left_crop_line_edit, 0, 1)
         
         label = QLabel(self)
         label.setText("Right")
-        crop_settings_layout.addWidget(label)        
+        camera_settings_layout.addWidget(label, 0, 2)        
         
         self.right_crop_line_edit = QLineEdit()
         self.right_crop_line_edit.setMaxLength(6)
         self.right_crop_line_edit.setText(str(self.settings.webcam_crop_right))
         self.right_crop_line_edit.setValidator(float_validator)
         self.right_crop_line_edit.textChanged.connect(self.__camera_crop_changed)
-        crop_settings_layout.addWidget(self.right_crop_line_edit)
+        camera_settings_layout.addWidget(self.right_crop_line_edit, 0, 3)
         
         label = QLabel(self)
         label.setText("Top")
-        crop_settings_layout.addWidget(label)        
+        camera_settings_layout.addWidget(label, 0, 4)        
         
         self.top_crop_line_edit = QLineEdit()
         self.top_crop_line_edit.setMaxLength(6)
         self.top_crop_line_edit.setText(str(self.settings.webcam_crop_top))
         self.top_crop_line_edit.setValidator(float_validator)
         self.top_crop_line_edit.textChanged.connect(self.__camera_crop_changed)
-        crop_settings_layout.addWidget(self.top_crop_line_edit)
+        camera_settings_layout.addWidget(self.top_crop_line_edit, 0, 5)
 
         label = QLabel(self)
         label.setText("Bottom")
-        crop_settings_layout.addWidget(label)        
+        camera_settings_layout.addWidget(label, 0, 6)        
         
         self.bottom_crop_line_edit = QLineEdit()
         self.bottom_crop_line_edit.setMaxLength(6)
         self.bottom_crop_line_edit.setText(str(self.settings.webcam_crop_bottom))
         self.bottom_crop_line_edit.setValidator(float_validator)
         self.bottom_crop_line_edit.textChanged.connect(self.__camera_crop_changed)
-        crop_settings_layout.addWidget(self.bottom_crop_line_edit)
+        camera_settings_layout.addWidget(self.bottom_crop_line_edit, 0, 7)
+
+
+        label = QLabel(self)
+        label.setText("Title Top")
+        camera_settings_layout.addWidget(label, 1, 0)        
+        
+        self.ocr_title_top_line_edit = QLineEdit()
+        self.ocr_title_top_line_edit.setMaxLength(6)
+        self.ocr_title_top_line_edit.setText(str(self.settings.card_ocr_title_top))
+        self.ocr_title_top_line_edit.setValidator(float_validator)
+        self.ocr_title_top_line_edit.textChanged.connect(self.__ocr_title_changed)
+        camera_settings_layout.addWidget(self.ocr_title_top_line_edit, 1, 1)
+
+        label = QLabel(self)
+        label.setText("Height")
+        camera_settings_layout.addWidget(label, 1, 2)        
+        
+        self.ocr_title_height_line_edit = QLineEdit()
+        self.ocr_title_height_line_edit.setMaxLength(6)
+        self.ocr_title_height_line_edit.setText(str(self.settings.card_ocr_title_height))
+        self.ocr_title_height_line_edit.setValidator(float_validator)
+        self.ocr_title_height_line_edit.textChanged.connect(self.__ocr_title_changed)
+        camera_settings_layout.addWidget(self.ocr_title_height_line_edit, 1, 3)
         
         
-        webcam_settings_bar = QWidget()
-        webcam_settings_bar.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum) 
-        webcam_settings_layout = QHBoxLayout(webcam_settings_bar)
-        webcam_settings_layout.setContentsMargins(0, 0, 0, 0)
-        self.device_crop_layout.addWidget( webcam_settings_bar )
                 
         label = QLabel(self)
         label.setText("Exposure")
-        webcam_settings_layout.addWidget(label)        
+        camera_settings_layout.addWidget(label, 2, 0)        
         
         self.exposure_line_edit = QLineEdit()
         self.exposure_line_edit.setMaxLength(6)
         self.exposure_line_edit.setText(str(self.settings.webcam_exposure))
         self.exposure_line_edit.setValidator(float255_validator)
         self.exposure_line_edit.textChanged.connect(self.__camera_settings_changed)
-        webcam_settings_layout.addWidget(self.exposure_line_edit)
+        camera_settings_layout.addWidget(self.exposure_line_edit, 2, 1)
         
         label = QLabel(self)
         label.setText("Brightness")
-        webcam_settings_layout.addWidget(label)        
+        camera_settings_layout.addWidget(label, 2, 2)        
         
         self.brightness_line_edit = QLineEdit()
         self.brightness_line_edit.setMaxLength(6)
         self.brightness_line_edit.setText(str(self.settings.webcam_brightness))
         self.brightness_line_edit.setValidator(float255_validator)
         self.brightness_line_edit.textChanged.connect(self.__camera_settings_changed)
-        webcam_settings_layout.addWidget(self.brightness_line_edit)
+        camera_settings_layout.addWidget(self.brightness_line_edit, 2, 3)
         
         label = QLabel(self)
         label.setText("Focus")
-        webcam_settings_layout.addWidget(label)        
+        camera_settings_layout.addWidget(label, 2, 4)        
         
         self.focus_line_edit = QLineEdit()
         self.focus_line_edit.setMaxLength(6)
         self.focus_line_edit.setText(str(self.settings.webcam_focus))
         self.focus_line_edit.setValidator(float255_validator)
         self.focus_line_edit.textChanged.connect(self.__camera_settings_changed)
-        webcam_settings_layout.addWidget(self.focus_line_edit)
+        camera_settings_layout.addWidget(self.focus_line_edit, 2, 5)
         
         label = QLabel(self)
         label.setText("White Balance")
-        webcam_settings_layout.addWidget(label)        
+        camera_settings_layout.addWidget(label, 2, 6)        
         
         self.white_balance_line_edit = QLineEdit()
         self.white_balance_line_edit.setMaxLength(6)
         self.white_balance_line_edit.setText(str(self.settings.webcam_white_balance))
         self.white_balance_line_edit.setValidator(float10000_validator)
         self.white_balance_line_edit.textChanged.connect(self.__camera_settings_changed)
-        webcam_settings_layout.addWidget(self.white_balance_line_edit)
+        camera_settings_layout.addWidget(self.white_balance_line_edit, 2, 7)
             
+        # Stats section ------------------------
+
+        self.stats_tab_layout = QSplitter()
+
+        # Selecting a stat graphs it over the run.
+        self.stats_tree_widget = QTreeWidget()
+        self.stats_tree_widget.setColumnCount(2)
+        self.stats_tree_widget.setHeaderLabels(["Stat", "Value"])
+        self.stats_tree_widget.setRootIsDecorated(False)
+        self.stats_tree_widget.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.stats_tree_widget.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.stats_tree_widget.header().setStretchLastSection(False)
+        for group, names in self.__get_stats_rows():
+            group_item = QTreeWidgetItem(self.stats_tree_widget, [group])
+            font = group_item.font(0)
+            font.setBold(True)
+            group_item.setFont(0, font)
+            group_item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            for name in names:
+                item = QTreeWidgetItem(group_item, [name, "-"])
+                item.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                self.stats_items[name] = item
+        self.stats_tree_widget.expandAll()
+        self.stats_tree_widget.itemSelectionChanged.connect(self.__update_stats_graph)
+        self.stats_tab_layout.addWidget(self.stats_tree_widget)
+
+        self.stats_graph = QtLineGraph("Run Time (minutes)")
+        self.stats_tab_layout.addWidget(self.stats_graph)
+        self.stats_items["Cards/Min (Recent)"].setSelected(True)
+
         # Final setup ------------------------
                 
         self.machine_view_layout.setSizes([500, 1]) # Split between preview and bin info
@@ -849,6 +960,9 @@ class MainWindow(QMainWindow):
 
         self.main_layout.addTab(self.device_tab_layout, "Device")
         self.device_tab_layout.setSizes([400, 1200])        
+
+        self.main_layout.addTab(self.stats_tab_layout, "Stats")
+        self.stats_tab_layout.setSizes([400, 1200])
         
         self.main_layout.currentChanged.connect(self.__tab_changed)
 
@@ -864,10 +978,31 @@ class MainWindow(QMainWindow):
         if (len(self.bottom_crop_line_edit.text()) > 0):
             self.settings.webcam_crop_bottom = float(self.bottom_crop_line_edit.text())
         
-        self.crop_preview.set_rectangle_bounds(self.settings.webcam_crop_left, self.settings.webcam_crop_top, (self.settings.webcam_crop_right - self.settings.webcam_crop_left), (self.settings.webcam_crop_bottom - self.settings.webcam_crop_top))
+        self.__update_preview_rectangles()
         self.settings.save()
         
         self.__need_new_uncropped_image = True
+
+    def __ocr_title_changed(self, new_property_value):
+        if (len(self.ocr_title_top_line_edit.text()) > 0):
+            self.settings.card_ocr_title_top = float(self.ocr_title_top_line_edit.text())
+        if (len(self.ocr_title_height_line_edit.text()) > 0):
+            self.settings.card_ocr_title_height = float(self.ocr_title_height_line_edit.text())
+        
+        self.__update_preview_rectangles()
+        self.settings.save()
+
+    # The OCR strip is measured down from the top of the cropped card, and from the bottom for an upside-down card.
+    def __update_preview_rectangles(self):
+        crop_width = self.settings.webcam_crop_right - self.settings.webcam_crop_left
+        crop_height = self.settings.webcam_crop_bottom - self.settings.webcam_crop_top
+        title_top = self.settings.card_ocr_title_top * crop_height
+        title_height = self.settings.card_ocr_title_height * crop_height
+        self.crop_preview.set_rectangles([
+            ("red", QRectF(self.settings.webcam_crop_left, self.settings.webcam_crop_top, crop_width, crop_height)),
+            ("blue", QRectF(self.settings.webcam_crop_left, self.settings.webcam_crop_top + title_top, crop_width, title_height)),
+            ("blue", QRectF(self.settings.webcam_crop_left, self.settings.webcam_crop_bottom - title_top - title_height, crop_width, title_height)),
+        ])
 
     def __camera_settings_changed(self, new_property_value):
         self.settings.webcam_exposure = int(self.exposure_line_edit.text())
@@ -924,6 +1059,14 @@ class MainWindow(QMainWindow):
             self.auto_connect_delay = self.auto_connect_initial_delay
 
         self.last_card_sorter_state = self.card_sorter.get_state()
+
+        # Waits for the card being sorted to reach its bin, as the pause only takes effect then.
+        if (self.__is_lower_stack_pending and self.card_sorter.is_connected() and self.card_sorter.get_state() == CardSorterState.IDLE and (self.workflow_executor == None or not self.workflow_executor.is_cycle_running())):
+            try:
+                self.card_sorter.home_y()
+                self.__is_lower_stack_pending = False
+            except CardSorterNotIdleException:
+                pass
 
         if (self.card_sorter.is_connected() and self.card_sorter.get_state() == CardSorterState.IDLE and not self.__is_workflow_active()):
             try:
@@ -1040,6 +1183,7 @@ class MainWindow(QMainWindow):
         self.live_preview_button.setEnabled(is_connected and not self.__is_workflow_active())
         self.live_preview_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaStop if self.__is_live_preview else QStyle.StandardPixmap.SP_MediaPlay))
         self.emergency_stop_button.setEnabled(is_connected)
+        self.lower_stack_button.setEnabled(is_connected and not self.__is_lower_stack_pending)
         self.ip_line_edit.setReadOnly(is_connected or is_connecting)
 
         if (is_connected):
@@ -1073,7 +1217,7 @@ class MainWindow(QMainWindow):
         else:
             self.status_label.setText(f"Connected to card sorter")
             
-        cards_per_minute = None if self.workflow_executor == None else self.workflow_executor.get_cards_per_minute()
+        cards_per_minute = None if self.workflow_executor == None else self.sorting_stats.get_recent_cards_per_minute()
         cards_left = self.card_sorter.get_estimated_magazine_card_count()
         self.cards_per_minute_label.setText("Cards/Min: " + ("-" if cards_per_minute == None else f"{cards_per_minute:.1f}"))
         self.cards_left_label.setText("Cards Left: " + ("-" if cards_left == None else f"~{cards_left}"))
@@ -1126,12 +1270,188 @@ class MainWindow(QMainWindow):
         self.device_properties_labels["Status"].setText(self.card_sorter.get_state().name.replace("_", " ").title())
 
         self.__update_card_list()
+        self.__update_stats()
         
         if (self.workflow_list_dirty):
             self.__rebuild_workflow_list()
             self.workflow_list_dirty = False
 
         self.card_sorter.poll()
+
+    # The stats tab's rows, as (group, [names]).
+    def __get_stats_rows(self):
+        return [
+            ("Run", ["Cards Sorted", "Run Time", "Cards/Min (Recent)", "Cards/Min (Average)", "Average Cycle Time", "Slowest Cycle Time"]),
+            ("Time In State", list(STATS_RUN_STATES.values())),
+            ("Average Cycle Breakdown", CYCLE_PHASES),
+            ("Identification", ["Found by Image Match", "Found by OCR Fallback", "Unidentified", "Needed Glare Removal", "Needed OCR Fallback", "Average Match Confidence", "Upside Down"]),
+            ("Foil", ["Foil Checked", "Foil Found"]),
+            ("Feeding", ["Needed Refeeding", "Nip Clears", "Stuck Cards"]),
+            ("Cards", ["Unique Cards", "Total Value", "Average Value", "Most Valuable"]),
+            ("Data", ["Webcam Images", "Webcam Data Per Card", "Downloaded", "Failed Downloads", "Card Info Cache Hits", "Preview Image Cache Hits"]),
+        ]
+
+    def __update_stats(self):
+        run_state = None if self.workflow_executor == None else self.workflow_executor.get_run_state().name
+        self.sorting_stats.track_run_state(run_state if run_state in STATS_RUN_STATES else None)
+
+        # Worked out from every card so far, so only redone once a second unless a card's been added.
+        revision = self.sorting_stats.get_revision()
+        if (revision == self.stats_widget_revision and time.monotonic() < self.stats_update_time + 1.0):
+            return
+        self.stats_widget_revision = revision
+        self.stats_update_time = time.monotonic()
+
+        self.stats_values = self.__get_stats_values()
+        for name, item in self.stats_items.items():
+            item.setText(1, self.stats_values[name][0])
+
+        numbers = {}
+        for name, value in self.stats_values.items():
+            if (value[1] != None):
+                numbers[name] = value[1]
+        self.sorting_stats.sample(numbers)
+        self.__update_stats_graph()
+
+    def __update_stats_graph(self):
+        selected_items = self.stats_tree_widget.selectedItems()
+        name = None
+        for stat_name, item in self.stats_items.items():
+            if (len(selected_items) > 0 and item == selected_items[0]):
+                name = stat_name
+        if (name == None):
+            self.stats_graph.set_series("Select a stat to graph it", [], str)
+            return
+
+        points = []
+        for run_time, numbers in self.sorting_stats.get_samples():
+            if (name in numbers):
+                points.append((run_time / 60.0, numbers[name]))
+        kind = self.stats_values[name][2] if name in self.stats_values else "count"
+        self.stats_graph.set_series(name, points, STATS_KIND_FORMATS[kind], 100.0 if kind == "percent" else None)
+
+    # Every stat's (text, number, kind); number is None where there's nothing to show yet.
+    def __get_stats_values(self):
+        values = {}
+        cards = self.sorting_stats.get_cards()
+        count = len(cards)
+
+        def set_count(name, number):
+            values[name] = (str(number), number, "count")
+
+        def set_percent_of_cards(name, part):
+            if (count == 0):
+                values[name] = ("-", None, "percent")
+            else:
+                values[name] = (f"{part} ({100.0 * part / count:.0f}%)", 100.0 * part / count, "percent")
+
+        def set_number(name, number, kind):
+            values[name] = ("-" if number == None else STATS_KIND_FORMATS[kind](number), number, kind)
+
+        state_durations = self.sorting_stats.get_run_state_durations()
+        run_time = 0.0
+        for duration in state_durations.values():
+            run_time += duration
+        set_number("Run Time", run_time, "duration")
+        for state, name in STATS_RUN_STATES.items():
+            duration = state_durations.get(state, 0.0)
+            values[name] = (f"{format_duration(duration)} ({100.0 * duration / run_time:.0f}%)" if run_time > 0 else "-", duration, "duration")
+
+        total_duration = 0.0
+        slowest_duration = None
+        phase_totals = {}
+        for phase in CYCLE_PHASES:
+            phase_totals[phase] = 0.0
+        image_matched = 0
+        ocr_identified = 0
+        unidentified = 0
+        confidence_total = 0.0
+        flipped = 0
+        glare_removed = 0
+        foil_checked = 0
+        foil_found = 0
+        refed = 0
+        nip_clears = 0
+        unique_cards = set()
+        total_value = 0.0
+        most_valuable = None
+        image_bytes = 0
+        for card in cards:
+            total_duration += card.cycle_duration
+            if (slowest_duration == None or card.cycle_duration > slowest_duration):
+                slowest_duration = card.cycle_duration
+            for phase in CYCLE_PHASES:
+                phase_totals[phase] += card.phase_durations.get(phase, 0.0)
+            if (not card.identified):
+                unidentified += 1
+            elif (card.needed_ocr):
+                ocr_identified += 1
+            else:
+                image_matched += 1
+                confidence_total += card.match_confidence
+            if (card.identified):
+                unique_cards.add((card.card_id, card.is_foil))
+                total_value += card.value
+                if (most_valuable == None or card.value > most_valuable.value):
+                    most_valuable = card
+            if (card.flipped):
+                flipped += 1
+            if (card.needed_glare_removal):
+                glare_removed += 1
+            if (card.foil_checked):
+                foil_checked += 1
+            if (card.is_foil):
+                foil_found += 1
+            if (card.feed_attempts > 1 or card.nip_clears > 0):
+                refed += 1
+            nip_clears += card.nip_clears
+            image_bytes += card.image_transfer_bytes
+
+        set_count("Cards Sorted", count)
+        set_number("Cards/Min (Recent)", self.sorting_stats.get_recent_cards_per_minute(), "rate")
+        set_number("Cards/Min (Average)", cards_per_minute(cards), "rate")
+        set_number("Average Cycle Time", None if count == 0 else total_duration / count, "seconds")
+        set_number("Slowest Cycle Time", slowest_duration, "seconds")
+        for phase in CYCLE_PHASES:
+            if (count == 0):
+                values[phase] = ("-", None, "seconds")
+            else:
+                values[phase] = (f"{phase_totals[phase] / count:.1f}s ({100.0 * phase_totals[phase] / total_duration:.0f}%)", phase_totals[phase] / count, "seconds")
+        set_percent_of_cards("Found by Image Match", image_matched)
+        set_percent_of_cards("Found by OCR Fallback", ocr_identified)
+        set_percent_of_cards("Unidentified", unidentified)
+        set_percent_of_cards("Needed Glare Removal", glare_removed)
+        set_percent_of_cards("Needed OCR Fallback", ocr_identified + unidentified)
+        set_number("Average Match Confidence", None if image_matched == 0 else 100.0 * confidence_total / image_matched, "percent")
+        set_percent_of_cards("Upside Down", flipped)
+        set_percent_of_cards("Foil Checked", foil_checked)
+        set_percent_of_cards("Foil Found", foil_found)
+        set_percent_of_cards("Needed Refeeding", refed)
+        set_count("Nip Clears", nip_clears)
+        set_count("Stuck Cards", self.sorting_stats.get_stuck_card_count())
+
+        identified = image_matched + ocr_identified
+        set_count("Unique Cards", len(unique_cards))
+        set_number("Total Value", total_value, "money")
+        set_number("Average Value", None if identified == 0 else total_value / identified, "money")
+        if (most_valuable == None):
+            values["Most Valuable"] = ("-", None, "money")
+        else:
+            values["Most Valuable"] = (f"{most_valuable.name} (${most_valuable.value:.2f})", most_valuable.value, "money")
+
+        set_number("Webcam Images", image_bytes, "bytes")
+        set_number("Webcam Data Per Card", None if count == 0 else image_bytes / count, "bytes")
+        set_number("Downloaded", self.sorting_stats.get_downloaded_bytes(), "bytes")
+        set_count("Failed Downloads", self.sorting_stats.get_failed_download_count())
+        cache_lookups = self.sorting_stats.get_cache_lookups()
+        for cache_name in ["Card Info", "Preview Image"]:
+            hits, misses = cache_lookups.get(cache_name, [0, 0])
+            name = f"{cache_name} Cache Hits"
+            if (hits + misses == 0):
+                values[name] = ("-", None, "percent")
+            else:
+                values[name] = (f"{hits} of {hits + misses} ({100.0 * hits / (hits + misses):.0f}%)", 100.0 * hits / (hits + misses), "percent")
+        return values
 
     def __rule_to_string(self, rule, is_first):
         operator_name = ""
@@ -1349,7 +1669,13 @@ class MainWindow(QMainWindow):
             listed_keys.add(key)
             item = self.card_list_items.get(key)
             if (item == None):
-                item = QTreeWidgetItem(self.card_list_tree_widget)
+                item = CardListWidgetItem()
+                rarity = entry.card_identity.info.attributes[CardFieldName.RARITY]
+                item.sort_keys[0] = entry.card_identity.info.name.casefold()
+                item.sort_keys[1] = RARITY_ORDER.index(rarity) if rarity in RARITY_ORDER else len(RARITY_ORDER)
+                item.sort_keys[2] = entry.card_identity.is_foil
+                item.sort_keys[4] = price
+                item.sort_keys[5] = -1 if entry.bin_index == None else entry.bin_index
                 item.setText(0, entry.card_identity.info.name)
                 item.setText(1, entry.card_identity.info.attributes[CardFieldName.RARITY])
                 item.setText(2, "Foil" if entry.card_identity.is_foil else "Normal")
@@ -1360,8 +1686,13 @@ class MainWindow(QMainWindow):
                 for column in range(self.card_list_tree_widget.columnCount()):
                     item.setToolTip(column, f'<img src="{image_url}" width="250" height="349">')
 
+                item.sort_keys[3] = entry.quantity
+                item.setText(3, str(entry.quantity))
+                self.card_list_tree_widget.addTopLevelItem(item)
                 self.card_list_items[key] = item
-            item.setText(3, str(entry.quantity))
+            elif (item.sort_keys[3] != entry.quantity):
+                item.sort_keys[3] = entry.quantity
+                item.setText(3, str(entry.quantity))
 
         self.total_cards_label.setText(f"Total Cards: {total_cards}")
         self.total_card_price_label.setText(f"Total Card Price: ${total_price:.2f}")
@@ -1454,6 +1785,7 @@ class MainWindow(QMainWindow):
         
         self.__discard_workflow_executor()
         self.__queued_device_operations = []
+        self.__is_lower_stack_pending = False
         self.__set_live_preview(False)
         self.main_layout.setCurrentIndex(0)
         self.disconnect_user_triggered = False
@@ -1479,7 +1811,7 @@ class MainWindow(QMainWindow):
         self.__discard_workflow_executor()
         if (not self.settings.persistent_card_list):
             self.card_list.clear()
-        self.workflow_executor = WorkflowExecutor(self.card_sorter, self.card_identifier, self.settings, self.card_list)
+        self.workflow_executor = WorkflowExecutor(self.card_sorter, self.card_identifier, self.settings, self.card_list, self.sorting_stats)
         self.workflow_executor.start(selected_workflow)
         self.__update_state()
         self.main_layout.setCurrentIndex(1)
@@ -1504,9 +1836,16 @@ class MainWindow(QMainWindow):
 
     def __emergency_stop_clicked(self, s):
         self.__queued_device_operations = []
+        self.__is_lower_stack_pending = False
         if (self.workflow_executor != None):
             self.workflow_executor.emergency_stop()
         self.card_sorter.emergency_stop()
+        self.__update_state()
+
+    def __lower_stack_clicked(self, s):
+        if (self.workflow_executor != None and self.workflow_executor.get_run_state() == WorkflowExecutorRunState.RUNNING):
+            self.workflow_executor.pause()
+        self.__is_lower_stack_pending = True
         self.__update_state()
 
     def __pause_clicked(self, s):
@@ -1533,6 +1872,8 @@ class MainWindow(QMainWindow):
             (self.right_crop_line_edit, self.settings.webcam_crop_right),
             (self.top_crop_line_edit, self.settings.webcam_crop_top),
             (self.bottom_crop_line_edit, self.settings.webcam_crop_bottom),
+            (self.ocr_title_top_line_edit, self.settings.card_ocr_title_top),
+            (self.ocr_title_height_line_edit, self.settings.card_ocr_title_height),
             (self.exposure_line_edit, self.settings.webcam_exposure),
             (self.brightness_line_edit, self.settings.webcam_brightness),
             (self.focus_line_edit, self.settings.webcam_focus),
@@ -1542,7 +1883,7 @@ class MainWindow(QMainWindow):
             line_edit.blockSignals(True)
             line_edit.setText(str(value))
             line_edit.blockSignals(False)
-        self.crop_preview.set_rectangle_bounds(self.settings.webcam_crop_left, self.settings.webcam_crop_top, (self.settings.webcam_crop_right - self.settings.webcam_crop_left), (self.settings.webcam_crop_bottom - self.settings.webcam_crop_top))
+        self.__update_preview_rectangles()
 
         for key, value in previous_settings.items():
             if (key.startswith("webcam_") and getattr(self.settings, key) != value):

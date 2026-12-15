@@ -28,7 +28,7 @@ class Settings:
     VERSION = VERSION
 
     # CLIP model used to recognize cards
-    CARD_INFERENCE_MODEL_PATH = os.path.abspath(os.path.join(TRAINING_DIR, "models/clip-vit-base-patch32"))
+    CARD_INFERENCE_MODEL_PATH = os.path.abspath(os.path.join(TRAINING_DIR, "models/clip-vit-large-patch14"))
 
     # Database containing information about cards and their embeddings.
     CARD_INFERENCE_DATABASE_PATH = os.path.abspath(os.path.join(TRAINING_DIR, "dataset.db"))
@@ -55,8 +55,11 @@ class Settings:
         "auto_connect":                                     "Connects to the card sorter on startup and keeps retrying, waiting up to 30 seconds between attempts, until connected or Disconnect is clicked.",
         "card_probability_confidence_gap":                  "Difference between the best and second best scored card that represents full confidence.",
         "card_probability_unknown_confidence_threshold":    "Any identified card with a confidence below this is considered unknown.",
-        "card_ocr_title_height":                            "Fraction of the card image's height, from the top, that contains the title.",
+        "card_ocr_title_top":                               "Fraction of the card image's height, from the top, where the title starts (below the card's border).",
+        "card_ocr_title_height":                            "Fraction of the card image's height, from card_ocr_title_top down, that contains the title.",
+        "card_ocr_title_word_gap":                          "Fraction of the title strip's width between two read words beyond which the rest is dropped, as the mana cost on the right is read as junk letters.",
         "card_ocr_minimum_match_ratio":                     "How closely (0-1) the OCR'd title must match a card name to be accepted.",
+        "card_ocr_maximum_image_shortfall":                 "How far the image match of the OCR'd card's closest printing can fall below the best image match before the OCR read is rejected.",
         "card_foil_pixel_shift_threshold":                  "How much a pixel's colour must shift between two differently lit images to count as foil sheen.",
         "card_foil_area_threshold":                         "Fraction of the card (0-1) that must show foil sheen for it to count as foil.",
         "card_foil_minimum_brightness":                     "Pixels darker than this (0-255) in any of the foil images are ignored, as their colour is mostly noise.",
@@ -64,6 +67,7 @@ class Settings:
         "skip_unneeded_foil_check":                         "Skips the foil check (extra captures per card) when no workflow rule uses Is Foil or Price USD. Cards are then listed as non-foil unless only printed in foil.",
         "x_feed_rate":                                      "How fast the X axis moves (mm/min).",
         "y_feed_rate":                                      "How fast the Y axis moves (mm/min).",
+        "y_probe_feed_rate":                                "How fast the stack is raised (mm/min) while probing for the top of the magazine. Marlin stops it within a millisecond of the switch closing, with no slowing down, so faster is less precise and harder on the Y motor.",
         "z_feed_rate":                                      "How fast the Z axis moves (mm/min).",
         "x_max_feed_rate":                                  "Maximum speed of the X axis (mm/s), which caps the X feed rate.",
         "y_max_feed_rate":                                  "Maximum speed of the Y axis (mm/s), which caps the Y feed rate.",
@@ -99,12 +103,12 @@ class Settings:
 
     FIELD_GROUPS = [
         ("Connection",          ["card_sorter_ip_address", "connection_port", "auto_connect"]),
-        ("Card Identification", ["card_probability_confidence_gap", "card_probability_unknown_confidence_threshold", "card_ocr_title_height", "card_ocr_minimum_match_ratio", "card_info_cache_hours"]),
+        ("Card Identification", ["card_probability_confidence_gap", "card_probability_unknown_confidence_threshold", "card_ocr_title_top", "card_ocr_title_height", "card_ocr_title_word_gap", "card_ocr_minimum_match_ratio", "card_ocr_maximum_image_shortfall", "card_info_cache_hours"]),
         ("Foil Detection",      ["skip_unneeded_foil_check", "card_foil_pixel_shift_threshold", "card_foil_area_threshold", "card_foil_minimum_brightness"]),
         ("Motion",              ["acceleration"]),
         ("X Axis",              ["x_feed_rate", "x_max_feed_rate", "x_max_acceleration", "x_axis_range", "x_load_position"]),
         ("Bins",                ["bin_count", "x_bin_offset", "x_bin_stride"]),
-        ("Y Axis",              ["y_feed_rate", "y_max_feed_rate", "y_max_acceleration", "y_axis_range", "y_load_approach_distance", "y_dispense_card_backoff_distance", "card_thickness"]),
+        ("Y Axis",              ["y_feed_rate", "y_probe_feed_rate", "y_max_feed_rate", "y_max_acceleration", "y_axis_range", "y_load_approach_distance", "y_dispense_card_backoff_distance", "card_thickness"]),
         ("Z Axis",              ["z_feed_rate", "z_max_feed_rate", "z_max_acceleration", "z_dispense_grip_card_distance", "z_dispense_feed_card_distance", "z_park_distance"]),
         ("Card Feeding",        ["card_feed_attempts", "card_feed_wait_time"]),
         ("Webcam",              ["webcam_exposure", "webcam_focus", "webcam_white_balance", "webcam_brightness", "webcam_crop_left", "webcam_crop_right", "webcam_crop_top", "webcam_crop_bottom"]),
@@ -124,8 +128,11 @@ class Settings:
         self.card_sorter_ip_address = "10.69.40.10"
         self.card_probability_confidence_gap = 0.03
         self.card_probability_unknown_confidence_threshold = 0.7
-        self.card_ocr_title_height = 0.09
+        self.card_ocr_title_top = 0.035
+        self.card_ocr_title_height = 0.08
+        self.card_ocr_title_word_gap = 0.25
         self.card_ocr_minimum_match_ratio = 0.8
+        self.card_ocr_maximum_image_shortfall = 0.05
         self.card_foil_pixel_shift_threshold = 0.25
         self.card_foil_area_threshold = 0.024
         self.card_foil_minimum_brightness = 50
@@ -134,34 +141,35 @@ class Settings:
 
         self.x_feed_rate = 42000
         self.y_feed_rate = 15000#
-        self.z_feed_rate = 10000
+        self.y_probe_feed_rate = 600
+        self.z_feed_rate = 15000
         self.x_max_feed_rate = 700
-        self.y_max_feed_rate = 60
-        self.z_max_feed_rate = 20000
+        self.y_max_feed_rate = 80
+        self.z_max_feed_rate = 15000
         self.x_max_acceleration = 8000
         self.y_max_acceleration = 2000
-        self.z_max_acceleration = 1000
+        self.z_max_acceleration = 2000
         self.acceleration = 8000
         self.x_load_position = 75
         self.bin_count = 7
-        self.x_bin_offset = 4
+        self.x_bin_offset = 21
         self.x_bin_stride = 81
         self.x_axis_range = 500
         self.y_axis_range = 271.5
         self.card_thickness = 0.31
 
-        self.z_dispense_grip_card_distance = 40
-        self.z_dispense_feed_card_distance = 110
-        self.y_dispense_card_backoff_distance = -20
-        self.y_load_approach_distance = 2
-        self.z_park_distance = 35
-        self.card_feed_attempts = 5
-        self.card_feed_wait_time = 1.0
+        self.z_dispense_grip_card_distance = 35
+        self.z_dispense_feed_card_distance = 100
+        self.y_dispense_card_backoff_distance = -30
+        self.y_load_approach_distance = 1
+        self.z_park_distance = 50
+        self.card_feed_attempts = 10
+        self.card_feed_wait_time = 0.5
 
-        self.webcam_crop_left = 0.2925
-        self.webcam_crop_right = 0.78
-        self.webcam_crop_top = 0.04
-        self.webcam_crop_bottom = 0.96
+        self.webcam_crop_left = 0.2776
+        self.webcam_crop_right = 0.799
+        self.webcam_crop_top = 0.0
+        self.webcam_crop_bottom = 1.0
         self.webcam_exposure = 200
         self.webcam_brightness = 255
         self.webcam_focus = 64

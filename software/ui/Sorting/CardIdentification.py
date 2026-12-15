@@ -13,7 +13,7 @@ import torch
 import torch.nn.functional as F
 from pathlib import Path
 from threading import Thread
-from PIL import Image
+from PIL import Image, ImageOps
 from transformers import CLIPModel, CLIPProcessor, TrOCRProcessor, VisionEncoderDecoderModel
 from Settings import Settings
 from Sorting.CardSourcing import CardSource
@@ -57,13 +57,17 @@ class CardIdentity:
         # Full size preview of the card image
         self.preview_image = None
 
+        # If the image match wasn't confident enough, so the card was found by reading its title.
+        self.used_ocr = False
+
 # Disk cache used to store card info
 class CardInfoCache:
 
-    def __init__(self, settings):
+    def __init__(self, settings, stats):
         self.__settings = None    
         self.__sources = []
         self.__settings = settings
+        self.__stats = stats
         if (not os.path.isdir(Settings.CARD_INFO_CACHE_PATH)):
             os.makedirs(Settings.CARD_INFO_CACHE_PATH)
 
@@ -85,7 +89,9 @@ class CardInfoCache:
     def find(self, dataset_name, id, data_url):
         path = os.path.join(Settings.CARD_INFO_CACHE_PATH, f"{dataset_name}/{id}.json")
         self.__remove_if_expired(path)
-        if (os.path.isfile(path)):
+        is_cached = os.path.isfile(path)
+        self.__stats.add_cache_lookup("Card Info", is_cached)
+        if (is_cached):
             card_info = CardInfo()
             card_info.__dict__.update(json.loads(Path(path).read_text()))
             return card_info
@@ -112,13 +118,16 @@ def get_card_image_path(card_id):
 # Disk cache used to store card images
 class CardImageCache:
 
-    def __init__(self, settings):
+    def __init__(self, settings, stats):
         self.__settings = None    
         self.__settings = settings
+        self.__stats = stats
 
     def find(self, card_id, image_url):
         path = get_card_image_path(card_id)
-        if (not os.path.isfile(path)):
+        is_cached = os.path.isfile(path)
+        self.__stats.add_cache_lookup("Preview Image", is_cached)
+        if (not is_cached):
             if (not Network.download_file(image_url, path) or not os.path.isfile(path)):
                 return None
             
@@ -137,7 +146,8 @@ class CardIdentifier:
             self.dataset = None
             self.data_url = None
 
-    def __init__(self, settings):
+    # Cache lookups are recorded in stats.
+    def __init__(self, settings, stats):
 
         self.__settings = None
 
@@ -159,8 +169,8 @@ class CardIdentifier:
         self.__ocr_comparable_card_names = []
 
         self.__settings = settings
-        self.__cache = CardInfoCache(settings)
-        self.__image_cache = CardImageCache(settings)
+        self.__cache = CardInfoCache(settings, stats)
+        self.__image_cache = CardImageCache(settings, stats)
 
         self.__models_loaded = False
 
@@ -177,7 +187,8 @@ class CardIdentifier:
         self.__processor = CLIPProcessor.from_pretrained(Settings.CARD_INFERENCE_MODEL_PATH, local_files_only=True)
 
         # Load the OCR model used to read card titles
-        self.__ocr_model = VisionEncoderDecoderModel.from_pretrained(Settings.CARD_OCR_MODEL_PATH, local_files_only=True).to(self.__device, self.__data_type).eval()
+        # Eager attention, as the faster implementations don't return the attention weights that locate the read text.
+        self.__ocr_model = VisionEncoderDecoderModel.from_pretrained(Settings.CARD_OCR_MODEL_PATH, local_files_only=True, attn_implementation="eager").to(self.__device, self.__data_type).eval()
         self.__ocr_processor = TrOCRProcessor.from_pretrained(Settings.CARD_OCR_MODEL_PATH, local_files_only=True)
 
         # Load the database containing all our combined dataset card info.
@@ -271,23 +282,49 @@ class CardIdentifier:
 
         best_index = similarity.argmax().item()
 
-        return (best_index, confidence)
+        return (best_index, confidence, best_name_scores[0].item())
 
     def __ocr_comparable_text(self, text):
         # OCR reads the title in capitals and picks up the mana cost as brackets, symbols and digits.
         text = re.sub(r"[^a-z' ,-]", " ", text.lower())
         return re.sub(r"\s+", " ", text).strip(" ,-")
 
+    # Drops everything after a wide gap between read tokens, as the mana cost on the right reads as junk letters that
+    # pull the match down. Where each token was read from is taken from the decoder's middle layers, which follow the
+    # text across the strip; the first and last layers don't.
+    def __ocr_title_text(self, generated):
+        token_ids = generated.sequences[0][1:]
+        attention_length = generated.cross_attentions[0][0].shape[-1] - 1
+        grid_size = int(attention_length ** 0.5)
+        maximum_gap = grid_size * self.__settings.card_ocr_title_word_gap
+
+        kept_ids = []
+        last_column = None
+        for step in range(len(token_ids)):
+            column_attention = torch.zeros(grid_size, device=self.__device)
+            for layer in range(5, 10):
+                attention = generated.cross_attentions[step][layer][0].float().mean(0)[-1, 1:]
+                column_attention += attention.reshape(grid_size, grid_size).sum(0)
+            column = column_attention.argmax().item()
+            if (last_column is not None and column - last_column >= maximum_gap):
+                break
+            kept_ids.append(token_ids[step].item())
+            last_column = column
+
+        return self.__ocr_processor.decode(kept_ids, skip_special_tokens=True)
+
     def __get_index_and_confidence_for_ocr(self, image):
-        title_height = int(image.height * self.__settings.card_ocr_title_height)
-        title = image.crop((0, 0, image.width, title_height))
+        # Starts below the card's border, as including it threw off the OCR.
+        title_top = int(image.height * self.__settings.card_ocr_title_top)
+        title_bottom = title_top + int(image.height * self.__settings.card_ocr_title_height)
+        title = image.crop((0, title_top, image.width, title_bottom))
 
         title = title.resize((title.width * 4, title.height * 4), Image.Resampling.LANCZOS)
 
         with torch.no_grad():
             pixel_data = self.__ocr_processor(images=title, return_tensors="pt")["pixel_values"].to(self.__device, self.__data_type)
-            generated_ids = self.__ocr_model.generate(pixel_data, max_new_tokens=24)
-        text = self.__ocr_comparable_text(self.__ocr_processor.batch_decode(generated_ids, skip_special_tokens=True)[0])
+            generated = self.__ocr_model.generate(pixel_data, max_new_tokens=24, output_attentions=True, return_dict_in_generate=True)
+        text = self.__ocr_comparable_text(self.__ocr_title_text(generated))
 
         if (len(text.replace(" ", "")) < 3):
             return (-1, 0.0)
@@ -312,9 +349,15 @@ class CardIdentifier:
         similarity = self.__get_similarity(image)
         best_index = face_indices[similarity[face_indices].argmax()].item()
 
+        # A misread can come close to a different, short name (e.g. "Merfolk" read as "Crash"), but that card won't
+        # look like the image.
+        if (similarity.max().item() - similarity[best_index].item() > self.__settings.card_ocr_maximum_image_shortfall):
+            return (-1, 0.0)
+
         return (best_index, best_ratio)
 
-    def identify_card(self, image):
+    # Without OCR, returns None unless the image match is confident, so the card can be tried again with a clearer image.
+    def identify_card(self, image, use_ocr = True):
 
         self.__load_models()
 
@@ -323,32 +366,40 @@ class CardIdentifier:
         print("Identifying")
         
         # Get confidence of normal image
-        (index, confidence) = self.__get_index_and_confidence(formatted_image)
+        (index, confidence, score) = self.__get_index_and_confidence(formatted_image)
 
         # Get confidence of flipped index.
         flipped_image = formatted_image.transpose(method=Image.ROTATE_180)
-        (flipped_index, flipped_confidence) = self.__get_index_and_confidence(flipped_image)
+        (flipped_index, flipped_confidence, flipped_score) = self.__get_index_and_confidence(flipped_image)
 
         # Select the best match of the two
         best_index = index
         best_confidence = confidence
         is_flipped = False
+        used_ocr = False
         if (flipped_confidence > confidence):
             best_index = flipped_index
             best_confidence = flipped_confidence
             is_flipped = True
 
+        # The wrong way up, a card can still have one poor match well clear of the next; that's only trusted if it also
+        # matches better than the other way up does.
+        if (max(score, flipped_score) > (flipped_score if is_flipped else score)):
+            best_confidence = 0.0
+
         # If confidence is still low, try and do a OCR match.
-        if (best_confidence < self.__settings.card_probability_unknown_confidence_threshold):
+        if (use_ocr and best_confidence < self.__settings.card_probability_unknown_confidence_threshold):
             (ocr_index, ocr_confidence) = self.__get_index_and_confidence_for_ocr(formatted_image)
             if (ocr_index >= 0):
                 best_index = ocr_index
                 best_confidence = ocr_confidence            
+                used_ocr = True
             (flipped_ocr_index, flipped_ocr_confidence) = self.__get_index_and_confidence_for_ocr(flipped_image)
             if (flipped_ocr_confidence >= 0 and flipped_ocr_confidence > ocr_confidence):
                 best_index = flipped_ocr_index
                 best_confidence = flipped_ocr_confidence
                 is_flipped = True
+                used_ocr = True
 
         # Don't identify card if below threshold.
         if (best_confidence < self.__settings.card_probability_unknown_confidence_threshold):
@@ -365,6 +416,7 @@ class CardIdentifier:
         identity.confidence = best_confidence
         identity.info = info
         identity.flipped = is_flipped
+        identity.used_ocr = used_ocr
         def load_preview_image():
             identity.preview_image = self.__image_cache.find(metadata.id, info.preview_image_url)
         Thread(target=load_preview_image, daemon=True).start()
@@ -372,6 +424,17 @@ class CardIdentifier:
         print("Identified")
 
         return identity
+
+    # Takes images of the same card each lit by a different LED and combines them into one without the LEDs' glare, which
+    # hides the art. Each LED's glare falls somewhere different, so the darkest of the images at each pixel has none.
+    def remove_glare(self, images):
+        pixels = []
+        for image in images:
+            pixels.append(np.asarray(image.convert("RGB")))
+        combined = Image.fromarray(np.stack(pixels).min(axis=0))
+
+        # Brightened back up, as each image is lit by only one LED.
+        return ImageOps.autocontrast(combined, cutoff=0.5)
 
     # Takes multiple images of the same card with different lighting
     # and determines if it is a foil card or not.

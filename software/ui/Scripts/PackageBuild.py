@@ -109,7 +109,7 @@ def run_runtime_python(arguments, environment_overrides={}, **options):
 
 # Pinned so an upstream change can't stop the models matching the embeddings in the card database.
 MODELS = [
-    (Settings.CARD_INFERENCE_MODEL_PATH, "openai/clip-vit-base-patch32", "3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268", "CLIPModel", "CLIPProcessor"),
+    (Settings.CARD_INFERENCE_MODEL_PATH, "openai/clip-vit-large-patch14", "32bd64288804d66eefd0ccbe215aa642df71cc41", "CLIPModel", "CLIPProcessor"),
     (Settings.CARD_OCR_MODEL_PATH, "microsoft/trocr-base-printed", "93450be3f1ed40a930690d951ef3932687cc1892", "VisionEncoderDecoderModel", "TrOCRProcessor"),
 ]
 

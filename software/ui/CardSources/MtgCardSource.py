@@ -10,6 +10,7 @@ import json
 from Sorting.CardIdentification import CardInfo
 from Sorting.CardSourcing import CardSource
 from Sorting.CardSchema import CardFieldName, CardFieldType, find_card_field
+import Utils.Network as Network
 
 SCRYFALL_FIELD_KEYS = {
     CardFieldName.RARITY:             ["rarity"],
@@ -42,6 +43,7 @@ class MtgCardSource(CardSource):
         info = None
         try:
             response = requests.get(data_url, headers=headers)
+            Network.record_download(len(response.content))
             response.raise_for_status()            
             data = json.loads(response.content.decode("utf-8"))
 
@@ -74,6 +76,7 @@ class MtgCardSource(CardSource):
 
         except Exception as e:
             print(f"Failed to card data '{data_url}': {e}")
+            Network.record_failed_download()
             return None
 
         return info

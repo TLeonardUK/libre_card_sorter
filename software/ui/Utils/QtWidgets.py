@@ -7,7 +7,7 @@ from enum import Enum
 
 from Utils.Events import Event
 
-from PyQt6.QtCore import QSize, Qt, QTimer, QRectF, QRect
+from PyQt6.QtCore import QSize, Qt, QTimer, QRectF, QRect, QPointF
 from PyQt6 import QtCore
 from PyQt6.QtGui import (
     QAction, 
@@ -66,10 +66,11 @@ class QtRectangleOverlayLabel(QLabel):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         
-        self.rectangle_bounds = QRectF(0.25, 0.25, 0.5, 0.5)
+        self.rectangles = []
         
-    def set_rectangle_bounds(self, left, top, width, height):
-        self.rectangle_bounds = QRectF(left, top, width, height)
+    # Each rectangle is (colour name, QRectF), its bounds as fractions of the label's size.
+    def set_rectangles(self, rectangles):
+        self.rectangles = rectangles
         self.repaint()
         
     def paintEvent(self, event):
@@ -77,18 +78,107 @@ class QtRectangleOverlayLabel(QLabel):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         
-        pen = QPen()
-        pen.setWidth(2)
-        pen.setColor(QColor("red"))
-        painter.setPen(pen)
+        for color, bounds in self.rectangles:
+            pen = QPen()
+            pen.setWidth(2)
+            pen.setColor(QColor(color))
+            painter.setPen(pen)
 
-        rect = QRect(int(self.width() * self.rectangle_bounds.x()), 
-                     int(self.height() * self.rectangle_bounds.y()), 
-                     int(self.width() * self.rectangle_bounds.width()), 
-                     int(self.height() * self.rectangle_bounds.height())).normalized()
-        painter.drawRect(rect)
+            rect = QRect(int(self.width() * bounds.x()), 
+                         int(self.height() * bounds.y()), 
+                         int(self.width() * bounds.width()), 
+                         int(self.height() * bounds.height())).normalized()
+            painter.drawRect(rect)
         painter.end()            
         
+# A line graph of a value over time, drawn by hand as the app only ships Qt's core modules.
+class QtLineGraph(QWidget):
+
+    def __init__(self, x_label, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.__x_label = x_label
+        self.__title = ""
+        self.__format_value = str
+        self.__fixed_maximum = None
+        self.__points = []
+        self.setMinimumHeight(140)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    # Points are (x, y), in increasing x. fixed_maximum is the top of the y axis when it shouldn't follow the data, e.g.
+    # 100 for a percentage.
+    def set_series(self, title, points, format_value, fixed_maximum = None):
+        self.__title = title
+        self.__points = points
+        self.__format_value = format_value
+        self.__fixed_maximum = fixed_maximum
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        palette = self.palette()
+        text_color = palette.color(self.foregroundRole())
+        grid_color = QColor(text_color)
+        grid_color.setAlpha(60)
+
+        painter.fillRect(self.rect(), palette.color(self.backgroundRole()).darker(120))
+
+        metrics = painter.fontMetrics()
+        line_height = metrics.height()
+        margin = 6
+        plot = QRectF(margin + metrics.horizontalAdvance("0:00:00") + margin, margin + line_height + margin, 0, 0)
+        plot.setRight(self.width() - margin * 2)
+        plot.setBottom(self.height() - margin - line_height - margin)
+
+        painter.setPen(text_color)
+        painter.drawText(QPointF(margin, margin + metrics.ascent()), self.__title)
+
+        if (len(self.__points) < 2 or plot.width() <= 0 or plot.height() <= 0):
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Not enough data yet")
+            painter.end()
+            return
+
+        x_minimum = self.__points[0][0]
+        x_maximum = self.__points[-1][0]
+        y_maximum = self.__fixed_maximum
+        if (y_maximum == None):
+            y_maximum = 0.0
+            for point in self.__points:
+                y_maximum = max(y_maximum, point[1])
+            # Headroom so the line doesn't run along the top.
+            y_maximum *= 1.1
+        if (y_maximum <= 0):
+            y_maximum = 1.0
+        x_span = max(x_maximum - x_minimum, 1e-9)
+
+        def to_screen(x, y):
+            return QPointF(plot.left() + (x - x_minimum) / x_span * plot.width(), plot.bottom() - (y / y_maximum) * plot.height())
+
+        # Gridlines and labels at the bottom, middle and top of the y axis.
+        for fraction in [0.0, 0.5, 1.0]:
+            y = plot.bottom() - fraction * plot.height()
+            painter.setPen(grid_color)
+            painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y))
+            painter.setPen(text_color)
+            label = self.__format_value(y_maximum * fraction)
+            painter.drawText(QPointF(plot.left() - margin - metrics.horizontalAdvance(label), y + metrics.ascent() * 0.5), label)
+
+        painter.drawText(QPointF(plot.left(), plot.bottom() + margin + metrics.ascent()), f"{round(x_minimum, 1):g}")
+        x_maximum_label = f"{round(x_maximum, 1):g}"
+        painter.drawText(QPointF(plot.right() - metrics.horizontalAdvance(x_maximum_label), plot.bottom() + margin + metrics.ascent()), x_maximum_label)
+        painter.drawText(QPointF(plot.center().x() - metrics.horizontalAdvance(self.__x_label) * 0.5, plot.bottom() + margin + metrics.ascent()), self.__x_label)
+
+        pen = QPen(palette.color(palette.ColorRole.Highlight))
+        pen.setWidth(2)
+        painter.setPen(pen)
+        previous = None
+        for point in self.__points:
+            current = to_screen(point[0], point[1])
+            if (previous != None):
+                painter.drawLine(previous, current)
+            previous = current
+        painter.end()
+
 class QtPropertyGrid(QWidget):
     
     def __init__(self, *args, **kwargs):

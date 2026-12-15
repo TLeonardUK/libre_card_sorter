@@ -193,19 +193,32 @@ class WorkflowExecutionState:
         for bin in workflow.bins:
             self.__bin_states.append(self.WorkflowBinState(bin))
 
-    # Finds a bin index we can put unknown cards in. Typically
-    # one with no rules or defaulting to 0.
-    def __find_unknown_card_bin_index(self):
-        for bin_index in range(len(self.__workflow.bins)):
-            workflow_bin = self.__workflow.bins[bin_index]
-            if (len(workflow_bin.archetypes) == 0):
-                return bin_index
-        return 0
-
+    # Unknown cards go in one of the bins with no rules, or bin 0 if there are none.
     def __select_unknown_card_bin(self):
-        bin_index = self.__find_unknown_card_bin_index()
-        self.__bin_states[bin_index].card_count += 1
-        return bin_index
+        candidates = []
+        for bin_index in range(len(self.__workflow.bins)):
+            if (len(self.__workflow.bins[bin_index].archetypes) == 0):
+                candidates.append((bin_index, [], 0))
+        if (len(candidates) == 0):
+            candidates.append((0, [], 0))
+        return self.__place_card(self.__choose_by_match_behaviour(candidates))
+
+    # Picks one of several equally valid (bin_index, archetype_indexes, priority) candidates.
+    def __choose_by_match_behaviour(self, candidates):
+        if (self.__workflow.match_behaviour == WorkflowMatchBehaviour.LEAST_CARDS):
+            return min(candidates, key=lambda candidate: self.__bin_states[candidate[0]].card_count)
+        elif (self.__workflow.match_behaviour == WorkflowMatchBehaviour.LEFT_TO_RIGHT):
+            return min(candidates, key=lambda candidate: candidate[0])
+        elif (self.__workflow.match_behaviour == WorkflowMatchBehaviour.RIGHT_TO_LEFT):
+            return max(candidates, key=lambda candidate: candidate[0])
+        raise Exception("Unknown match behaviour. Have you added a new behaviour without implementing it?")
+
+    def __place_card(self, candidate):
+        bin_state = self.__bin_states[candidate[0]]
+        bin_state.card_count += 1
+        for archetype_index in candidate[1]:
+            bin_state.archetype_card_counts[archetype_index] += 1
+        return candidate[0]
 
     # Gets the given card attribute by name
     def __get_card_attribute(self, card_identity, attribute_name):
@@ -351,49 +364,9 @@ class WorkflowExecutionState:
             return self.__select_unknown_card_bin()
 
         # Get the match with the highest priority.
-        sorted_bins = sorted(matching_bin_index_and_archetype_indexes_and_priority, key=lambda tup: tup[2])
+        sorted_bins = sorted(matching_bin_index_and_archetype_indexes_and_priority, key=lambda tup: tup[2], reverse=True)
         top_priority = sorted_bins[0][2]
         same_priority_bins = [item for item in sorted_bins if item[2] == top_priority]
 
-        best_match = 0
-
-        # If only one bin left, just return its index.
-        if (len(same_priority_bins) == 1):
-            best_match = same_priority_bins[0]
-        else:
-            # Otherwise use the match criteria
-            if (self.__workflow.match_behaviour == WorkflowMatchBehaviour.LEAST_CARDS):
-                best_card_count = -1
-                best_bin_index = 0
-                for bin_info in same_priority_bins:
-                    bin_index = bin_info[0]
-                    bin_card_count = self.__bin_states[bin_index].card_count
-                    if (best_card_count == -1 or bin_card_count < best_card_count):
-                        best_card_count = bin_card_count
-                        best_match = bin_info
-            elif (self.__workflow.match_behaviour == WorkflowMatchBehaviour.LEFT_TO_RIGHT):
-                best_bin_index = -1
-                for bin_info in same_priority_bins:
-                    bin_index = bin_info[0]
-                    if (best_bin_index == -1 or bin_index < best_bin_index):
-                        best_bin_index = bin_index
-                        best_match = bin_info
-            elif (self.__workflow.match_behaviour == WorkflowMatchBehaviour.RIGHT_TO_LEFT):
-                best_bin_index = -1
-                for bin_info in same_priority_bins:
-                    bin_index = bin_info[0]
-                    if (best_bin_index == -1 or bin_index > best_bin_index):
-                        best_bin_index = bin_index
-                        best_match = bin_info
-            else:
-                raise Exception("Unknown match behaviour. Have you added a new behaviour without implementing it?") 
-
-        # Increase card counts
-        bin_state = self.__bin_states[best_match[0]]
-        bin_state.card_count += 1
-        for archetype_index in best_match[1]:
-            bin_state.archetype_card_counts[archetype_index] += 1
-
-        # Return bin index
-        return best_match[0]
+        return self.__place_card(self.__choose_by_match_behaviour(same_priority_bins))
         

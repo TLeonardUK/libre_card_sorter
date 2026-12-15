@@ -17,7 +17,7 @@ base_dir = os.path.dirname(os.path.abspath(__file__))
 parser = argparse.ArgumentParser()
 parser.add_argument("image")
 parser.add_argument("--top", type=int, default=10)
-parser.add_argument("--model", default="openai/clip-vit-base-patch32")
+parser.add_argument("--model", default="openai/clip-vit-large-patch14")
 parser.add_argument("--db", default=os.path.join(base_dir, "dataset.db"))
 args = parser.parse_args()
 

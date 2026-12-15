@@ -6,6 +6,29 @@ import os
 import io
 import threading
 
+# Totals for every download the app makes, for the stats tab.
+__download_lock = threading.Lock()
+__downloaded_bytes = 0
+__failed_downloads = 0
+
+def record_download(byte_count):
+    global __downloaded_bytes
+    with __download_lock:
+        __downloaded_bytes += byte_count
+
+def record_failed_download():
+    global __failed_downloads
+    with __download_lock:
+        __failed_downloads += 1
+
+def get_downloaded_bytes():
+    with __download_lock:
+        return __downloaded_bytes
+
+def get_failed_download_count():
+    with __download_lock:
+        return __failed_downloads
+
 # Downloads an file to disk
 def download_file(from_path, to_path):
     headers = {
@@ -37,11 +60,13 @@ def download_file(from_path, to_path):
                 for chunk in response.iter_content(chunk_size=1024):
                     if chunk:
                         f.write(chunk)
+                        record_download(len(chunk))
             os.replace(temp_path, to_path)
         else:
             print(f"Failed to download (status {response.status_code}): {from_path}")
     except Exception as e:
         print(f"Failed to download '{from_path}': {e}")
+        record_failed_download()
         return False
     
     return True

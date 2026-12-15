@@ -1290,7 +1290,8 @@
 #define X_MAX_ENDSTOP_HIT_STATE LOW
 #define Y_MIN_ENDSTOP_HIT_STATE LOW
 #define Y_MAX_ENDSTOP_HIT_STATE LOW
-#define Z_MIN_ENDSTOP_HIT_STATE LOW
+// The top-of-magazine optical endstop (on Z-min, also read as the probe) outputs high when its slot is blocked.
+#define Z_MIN_ENDSTOP_HIT_STATE HIGH
 #define Z_MAX_ENDSTOP_HIT_STATE LOW
 #define I_MIN_ENDSTOP_HIT_STATE LOW
 #define I_MAX_ENDSTOP_HIT_STATE LOW
@@ -1304,11 +1305,11 @@
 #define V_MAX_ENDSTOP_HIT_STATE LOW
 #define W_MIN_ENDSTOP_HIT_STATE LOW
 #define W_MAX_ENDSTOP_HIT_STATE LOW
-#define Z_MIN_PROBE_ENDSTOP_HIT_STATE LOW
+#define Z_MIN_PROBE_ENDSTOP_HIT_STATE HIGH
 
 // Enable this feature if all enabled endstop pins are interrupt-capable.
 // This will remove the need to poll the interrupt pins, saving many CPU cycles.
-//#define ENDSTOP_INTERRUPTS_FEATURE
+#define ENDSTOP_INTERRUPTS_FEATURE
 
 /**
  * Endstop Noise Threshold
@@ -1954,7 +1955,7 @@
 //#define X_SAFETY_STOP
 //#define Y_SAFETY_STOP
 // The card mover slide's break-beam receiver, on the E0-STOP port, so M119 reports whether a card is waiting in the
-// slide as z_max. It never stops a move: endstops are only checked while homing and G38 probing, which don't move Z.
+// slide as z_max. The UI enables endstops (M120) while feeding a card, so the roller stops as soon as the card arrives.
 #define Z_SAFETY_STOP
 #define Z_MAX_PIN PC15
 //#define I_SAFETY_STOP

@@ -106,6 +106,37 @@ def card_body(name, p):
     return xml
 
 
+def slide_geoms(p, pla):
+    g = []
+    # The slide's bed and its sides; its lip is a capsule.
+    bed_a = (SLIDE_TOP, SLIDE_C - SLIDE_TOP)
+    lip_x = SLIDE_END - SLIDE_R / math.sqrt(2)
+    bed_b = (lip_x, SLIDE_C - lip_x)
+    g.append(slab('bed', bed_a, bed_b, SLIDE_INNER * 0.5, (1, 1), pla, t=SLIDE_R))
+    g.append(f'<geom name="lip" type="capsule" pos="{SLIDE_END * MM} 0 {SLIDE_END_Z * MM}" size="{SLIDE_R * MM} {(SLIDE_INNER * 0.5 - SLIDE_R) * MM}" euler="90 0 0" {pla}/>')
+    if p['curve_deg'] < 45:
+        # The bed carried on past the lip, curving up by radius curve_r until it heads down at curve_deg.
+        def normal(deg):
+            return (math.sin(math.radians(deg)), math.cos(math.radians(deg)))
+        n45 = normal(45)
+        tangent = (SLIDE_END + SLIDE_R * n45[0], SLIDE_END_Z + SLIDE_R * n45[1])
+        centre = (tangent[0] + p['curve_r'] * n45[0], tangent[1] + p['curve_r'] * n45[1])
+        steps = 12
+        last = tangent
+        for k in range(1, steps + 1):
+            deg = 45 + (p['curve_deg'] - 45) * k / steps
+            nk = normal(deg)
+            pt = (centre[0] - p['curve_r'] * nk[0], centre[1] - p['curve_r'] * nk[1])
+            g.append(slab(f'curve{k}', last, pt, SLIDE_INNER * 0.5, nk, pla, t=SLIDE_R))
+            last = pt
+        nk = normal(p['curve_deg'])
+        g.append(f'<geom name="curvelip" type="capsule" pos="{(last[0] - SLIDE_R * nk[0]) * MM} 0 {(last[1] - SLIDE_R * nk[1]) * MM}" size="{SLIDE_R * MM} {(SLIDE_INNER * 0.5 - SLIDE_R) * MM}" euler="90 0 0" {pla}/>')
+    for s in (-1, 1):
+        y = sorted([s * SLIDE_INNER * 0.5, s * (SLIDE_INNER * 0.5 + 3)])
+        g.append(f'<geom name="sslide{s}" type="box" pos="{(bed_a[0] + bed_b[0]) * 0.5 * MM} {(y[0] + y[1]) * 0.5 * MM} {((bed_a[1] + bed_b[1]) * 0.5 + 15) * MM}" size="{math.hypot(bed_b[0] - bed_a[0], bed_b[1] - bed_a[1]) * 0.5 * MM} {1.5 * MM} {20 * MM}" euler="0 45 0" {pla}/>')
+    return g
+
+
 def build(p):
     pla = f'friction="{p["mu_pla"]} 0.005 0.0001" contype="1" conaffinity="1" priority="1"'
     hy = BIN_INNER_Y * 0.5 + 8
@@ -165,33 +196,7 @@ def build(p):
         mesh = ''
 
     bin_geoms = g
-    g = []
-    # The slide's bed and its sides; its lip is a capsule.
-    bed_a = (SLIDE_TOP, SLIDE_C - SLIDE_TOP)
-    lip_x = SLIDE_END - SLIDE_R / math.sqrt(2)
-    bed_b = (lip_x, SLIDE_C - lip_x)
-    g.append(slab('bed', bed_a, bed_b, SLIDE_INNER * 0.5, (1, 1), pla, t=SLIDE_R))
-    g.append(f'<geom name="lip" type="capsule" pos="{SLIDE_END * MM} 0 {SLIDE_END_Z * MM}" size="{SLIDE_R * MM} {(SLIDE_INNER * 0.5 - SLIDE_R) * MM}" euler="90 0 0" {pla}/>')
-    if p['curve_deg'] < 45:
-        # The bed carried on past the lip, curving up by radius curve_r until it heads down at curve_deg.
-        def normal(deg):
-            return (math.sin(math.radians(deg)), math.cos(math.radians(deg)))
-        n45 = normal(45)
-        tangent = (SLIDE_END + SLIDE_R * n45[0], SLIDE_END_Z + SLIDE_R * n45[1])
-        centre = (tangent[0] + p['curve_r'] * n45[0], tangent[1] + p['curve_r'] * n45[1])
-        steps = 12
-        last = tangent
-        for k in range(1, steps + 1):
-            deg = 45 + (p['curve_deg'] - 45) * k / steps
-            nk = normal(deg)
-            pt = (centre[0] - p['curve_r'] * nk[0], centre[1] - p['curve_r'] * nk[1])
-            g.append(slab(f'curve{k}', last, pt, SLIDE_INNER * 0.5, nk, pla, t=SLIDE_R))
-            last = pt
-        nk = normal(p['curve_deg'])
-        g.append(f'<geom name="curvelip" type="capsule" pos="{(last[0] - SLIDE_R * nk[0]) * MM} 0 {(last[1] - SLIDE_R * nk[1]) * MM}" size="{SLIDE_R * MM} {(SLIDE_INNER * 0.5 - SLIDE_R) * MM}" euler="90 0 0" {pla}/>')
-    for s in (-1, 1):
-        y = sorted([s * SLIDE_INNER * 0.5, s * (SLIDE_INNER * 0.5 + 3)])
-        g.append(f'<geom name="sslide{s}" type="box" pos="{(bed_a[0] + bed_b[0]) * 0.5 * MM} {(y[0] + y[1]) * 0.5 * MM} {((bed_a[1] + bed_b[1]) * 0.5 + 15) * MM}" size="{math.hypot(bed_b[0] - bed_a[0], bed_b[1] - bed_a[1]) * 0.5 * MM} {1.5 * MM} {20 * MM}" euler="0 45 0" {pla}/>')
+    g = slide_geoms(p, pla)
 
     cards = []
     for i in range(p['cards']):
